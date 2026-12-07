@@ -633,7 +633,34 @@ class MainActivity : Activity() {
         controls.addView(button("PAUSE", false) { pauseTabAutoclicker(tabId); Toast.makeText(this, "Autoclicker paused", Toast.LENGTH_SHORT).show() }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
         controls.addView(button("STOP", false) { stopTabAutoclicker(tabId); Toast.makeText(this, "Autoclicker stopped", Toast.LENGTH_SHORT).show() }, LinearLayout.LayoutParams(0, dp(40), 1f))
         box.addView(controls, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
-        val dialog = AlertDialog.Builder(this).setTitle("TAB " + (tabs.indexOf(tab) + 1) + " • Settings")
+        val scenarios = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        scenarios.addView(button("SAVE SCENARIO", false) {
+            val snapshot = JSONObject()
+                .put("interval", interval.text.toString()).put("direction", direction.selectedItemPosition)
+                .put("amount", amount.text.toString()).put("texts", textTargets.text.toString())
+                .put("images", imageTargets.text.toString()).put("logic", conditionLogic.selectedItemPosition)
+                .put("mode", textMode.selectedItemPosition).put("detect", detectInterval.text.toString())
+                .put("delay", actionDelay.text.toString())
+            prefs.edit().putString("auto_scenario_" + tabId, snapshot.toString()).apply()
+            Toast.makeText(this, "Scenario saved for this tab", Toast.LENGTH_SHORT).show()
+        }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
+        scenarios.addView(button("LOAD SCENARIO", false) {
+            try {
+                val snap = JSONObject(prefs.getString("auto_scenario_" + tabId, "{}") ?: "{}")
+                interval.setText(snap.optString("interval", "1000"))
+                direction.setSelection(snap.optInt("direction", 0).coerceIn(0, 4))
+                amount.setText(snap.optString("amount", "30"))
+                textTargets.setText(snap.optString("texts", ""))
+                imageTargets.setText(snap.optString("images", ""))
+                conditionLogic.setSelection(snap.optInt("logic", 0).coerceIn(0, 1))
+                textMode.setSelection(snap.optInt("mode", 2).coerceIn(0, 2))
+                detectInterval.setText(snap.optString("detect", "1000"))
+                actionDelay.setText(snap.optString("delay", "0"))
+                Toast.makeText(this, "Scenario loaded", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) { Toast.makeText(this, "No saved scenario found", Toast.LENGTH_SHORT).show() }
+        }, LinearLayout.LayoutParams(0, dp(40), 1f))
+        box.addView(scenarios, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(4) })
+        val dialog = AlertDialog.Builder(this).setTitle("TAB " + (tabs.indexOf(tab) + 1) + " • Automation")
             .setView(box).setNegativeButton("CLOSE", null).setNeutralButton("PICK POINTS", null)
             .setPositiveButton("SAVE & START", null).create()
         dialog.setOnShowListener {
