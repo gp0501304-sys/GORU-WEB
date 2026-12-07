@@ -207,19 +207,6 @@ class MainActivity : Activity() {
             setOnClickListener { showSpreadsheet() }
         }
         webHost.addView(sheetButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply { rightMargin = dp(16); bottomMargin = dp(18) })
-        val taskButton = TextView(this).apply {
-            text = "▶"
-            textSize = 23f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(35, 145, 115)) }
-            elevation = dp(8).toFloat()
-            contentDescription = "Open per-tab click recorder"
-            setOnClickListener { showClickManager() }
-        }
-        webHost.addView(taskButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply { rightMargin = dp(16); bottomMargin = dp(82) })
-
         setContentView(root)
     }
 
