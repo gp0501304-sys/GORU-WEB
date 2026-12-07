@@ -570,6 +570,25 @@ class MainActivity : Activity() {
             setText(prefs.getInt("auto_scroll_amount_" + tabId, 30).toString())
             hint = "Scroll pixels per tick"
         }
+        val textTargets = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 3
+            maxLines = 5
+            setText(prefs.getString("auto_text_targets_" + tabId, "") ?: "")
+            hint = "One target per line, e.g. Submit / Next / Continue"
+            setPadding(dp(9), dp(8), dp(9), dp(8))
+            background = rounded(Color.WHITE, 8)
+        }
+        val textMode = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("Exact match", "Partial match", "Exact or partial"))
+            setSelection(prefs.getInt("auto_text_mode_" + tabId, 2).coerceIn(0, 2))
+        }
+        val detectInterval = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(prefs.getInt("auto_text_detect_interval_" + tabId, 1000).toString())
+            hint = "Detection interval in milliseconds (minimum 100)"
+        }
         val info = label("Click points are selected directly on this tab's webpage. Add several points before starting.", 11, muted)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
         box.addView(label("Click interval (ms)", 12, ink, true))
@@ -578,6 +597,12 @@ class MainActivity : Activity() {
         box.addView(direction)
         box.addView(label("Scroll amount per tick (pixels)", 12, ink, true))
         box.addView(amount)
+        box.addView(label("Multiple text targets (one per line)", 12, ink, true))
+        box.addView(textTargets, LinearLayout.LayoutParams(-1, dp(100)))
+        box.addView(label("Text matching mode", 12, ink, true))
+        box.addView(textMode)
+        box.addView(label("Text detection interval (ms)", 12, ink, true))
+        box.addView(detectInterval)
         box.addView(info)
         val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; }
         controls.addView(button("START", true) { startTabAutoclicker(tabId); Toast.makeText(this, "Autoclicker started for this tab", Toast.LENGTH_SHORT).show() }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
@@ -610,9 +635,14 @@ class MainActivity : Activity() {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val ms = interval.text.toString().toLongOrNull()?.coerceIn(100L, 60000L) ?: 1000L
                 val px = amount.text.toString().toIntOrNull()?.coerceIn(1, 2000) ?: 30
+                val detectMs = detectInterval.text.toString().toLongOrNull()?.coerceIn(100L, 60000L) ?: 1000L
+                val savedTargets = textTargets.text.toString().lines().map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString("\\n")
                 prefs.edit().putInt("auto_interval_" + tabId, ms.toInt())
                     .putInt("auto_direction_" + tabId, direction.selectedItemPosition)
                     .putInt("auto_scroll_amount_" + tabId, px)
+                    .putString("auto_text_targets_" + tabId, savedTargets)
+                    .putInt("auto_text_mode_" + tabId, textMode.selectedItemPosition)
+                    .putInt("auto_text_detect_interval_" + tabId, detectMs.toInt())
                     .putBoolean("auto_enabled_" + tabId, true).putBoolean("auto_paused_" + tabId, false).apply()
                 startTabAutoclicker(tabId)
                 dialog.dismiss()
