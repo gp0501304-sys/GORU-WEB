@@ -3,8 +3,8 @@
     <application
         android:allowBackup="false"
         android:label="Goru Browser"
-        android:icon="@drawable/ic_flower"
-        android:roundIcon="@drawable/ic_flower"
+        android:icon="@drawable/goru_icon"
+        android:roundIcon="@drawable/goru_icon"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
         <activity
