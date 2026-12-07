@@ -363,7 +363,7 @@ class MainActivity : Activity() {
             setPadding(dp(18), dp(8), dp(18), dp(4))
         }
         val enabled = CheckBox(this).apply {
-            text = "Enable JavaScript for this tab"
+            text = "Allow running custom scripts in this tab"
             isChecked = t.jsEnabled
             setTextColor(ink)
         }
@@ -402,7 +402,7 @@ class MainActivity : Activity() {
                     .putBoolean("js_" + t.id, t.jsEnabled)
                     .putString("code_" + t.id, code.text.toString()).apply()
                 if (!t.jsEnabled) {
-                    Toast.makeText(this, "Enable JavaScript for this tab first", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Allow custom scripts in this tab first", Toast.LENGTH_SHORT).show()
                 } else {
                     val script = code.text.toString()
                     if (script.isNotBlank()) {
