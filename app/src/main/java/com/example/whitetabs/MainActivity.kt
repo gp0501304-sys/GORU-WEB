@@ -658,18 +658,58 @@ class MainActivity : Activity() {
         prefs.edit().putBoolean("auto_enabled_" + tabId, true).putBoolean("auto_paused_" + tabId, false).apply()
         val points = prefs.getString("auto_points_" + tabId, "[]") ?: "[]"
         val interval = prefs.getInt("auto_interval_" + tabId, 1000).coerceIn(100, 60000)
+        val detectInterval = prefs.getInt("auto_text_detect_interval_" + tabId, 1000).coerceIn(100, 60000)
         val direction = prefs.getInt("auto_direction_" + tabId, 0).coerceIn(0, 4)
         val amount = prefs.getInt("auto_scroll_amount_" + tabId, 30).coerceIn(1, 2000)
+        val targets = (prefs.getString("auto_text_targets_" + tabId, "") ?: "")
+            .lines().map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val mode = prefs.getInt("auto_text_mode_" + tabId, 2).coerceIn(0, 2)
         val jsPoints = try { JSONArray(points).toString() } catch (_: Exception) { "[]" }
+        val jsTargets = JSONArray().apply { targets.forEach { put(JSONObject().put("text", it).put("mode", mode)) } }.toString()
         val dx = if (direction == 3) -amount else if (direction == 4) amount else 0
         val dy = if (direction == 1) -amount else if (direction == 2) amount else 0
         val script = """
             (function(){
               if(window.__goruAutoTimer)clearInterval(window.__goruAutoTimer);
+              if(window.__goruTextDetectTimer)clearInterval(window.__goruTextDetectTimer);
               window.__goruAutoPoints=$jsPoints;window.__goruAutoIndex=0;
+              window.__goruTextTargets=$jsTargets;window.__goruTextMatches=[];window.__goruTextIndex=0;
+              function detectText(){
+                var targets=window.__goruTextTargets||[];
+                var selectors='a,button,input[type=button],input[type=submit],input[type=reset],[role=button],[onclick],label,[tabindex]';
+                var elements=Array.from(document.querySelectorAll(selectors));
+                var matches=[];
+                targets.forEach(function(t){
+                  var wanted=String(t.text||'').trim().toLocaleLowerCase();
+                  if(!wanted)return;
+                  elements.forEach(function(el){
+                    if(!el.isConnected)return;
+                    var style=getComputedStyle(el), rect=el.getBoundingClientRect();
+                    if(style.display==='none'||style.visibility==='hidden'||rect.width===0||rect.height===0)return;
+                    var actual=String(el.innerText||el.value||el.getAttribute('aria-label')||el.title||'').trim().toLocaleLowerCase();
+                    var ok=t.mode===0?actual===wanted:(t.mode===1?actual.indexOf(wanted)>=0:(actual===wanted||actual.indexOf(wanted)>=0));
+                    if(ok&&matches.indexOf(el)<0)matches.push(el);
+                  });
+                });
+                window.__goruTextMatches=matches;
+              }
+              if((window.__goruTextTargets||[]).length){
+                detectText();
+                window.__goruTextDetectTimer=setInterval(detectText,$detectInterval);
+              }
               window.__goruAutoTimer=setInterval(function(){
                 var p=window.__goruAutoPoints||[];
-                if(p.length){var q=p[window.__goruAutoIndex++%p.length];var x=Math.max(0,Math.min(innerWidth-1,q[0]*innerWidth));var y=Math.max(0,Math.min(innerHeight-1,q[1]*innerHeight));var el=document.elementFromPoint(x,y);if(el)el.click();}
+                if(p.length){
+                  var q=p[window.__goruAutoIndex++%p.length];
+                  var x=Math.max(0,Math.min(innerWidth-1,q[0]*innerWidth));
+                  var y=Math.max(0,Math.min(innerHeight-1,q[1]*innerHeight));
+                  var el=document.elementFromPoint(x,y);if(el)el.click();
+                }
+                var found=window.__goruTextMatches||[];
+                if(found.length){
+                  var target=found[window.__goruTextIndex++%found.length];
+                  if(target&&target.isConnected)target.click();
+                }
                 if($dx!==0||$dy!==0)window.scrollBy($dx,$dy);
               },$interval);
               return true;
