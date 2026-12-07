@@ -3,6 +3,8 @@
     <application
         android:allowBackup="false"
         android:label="WhiteTabs Browser"
+        android:icon="@drawable/ic_flower"
+        android:roundIcon="@drawable/ic_flower"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
         <activity
