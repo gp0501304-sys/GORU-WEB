@@ -6,13 +6,14 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.content.Context
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.content.Context
 import android.widget.*
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -28,7 +29,8 @@ class MainActivity : Activity() {
         val profile: String,
         var title: String = "New tab",
         var url: String = "https://www.google.com",
-        var webView: WebView? = null
+        var web: WebView? = null,
+        var jsEnabled: Boolean = false
     )
 
     private val tabs = mutableListOf<BrowserTab>()
@@ -39,34 +41,40 @@ class MainActivity : Activity() {
     private lateinit var address: EditText
     private lateinit var countLabel: TextView
     private lateinit var progress: ProgressBar
-    private val blue = Color.rgb(37, 99, 235)
-    private val ink = Color.rgb(25, 35, 52)
-    private val muted = Color.rgb(105, 116, 132)
-    private val line = Color.rgb(229, 233, 239)
+    private val navy = Color.rgb(17, 25, 45)
+    private val navy2 = Color.rgb(28, 39, 67)
+    private val accent = Color.rgb(111, 92, 255)
+    private val ink = Color.rgb(30, 38, 57)
+    private val muted = Color.rgb(116, 126, 148)
+    private val pale = Color.rgb(243, 245, 251)
+    private val dp: Float get() = resources.displayMetrics.density
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        window.statusBarColor = navy
+        window.navigationBarColor = Color.rgb(12, 18, 34)
+        window.decorView.systemUiVisibility = 0
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             showUnsupported()
             return
         }
         buildUi()
-        val prefs = getSharedPreferences("browser", MODE_PRIVATE)
-        val savedCount = prefs.getInt("count", 0).coerceIn(0, 10)
-        if (savedCount == 0) {
-            addTab("https://www.google.com")
-        } else {
-            for (i in 0 until savedCount) {
-                val id = prefs.getInt("id_$i", nextId)
+        val p = getSharedPreferences("browser", MODE_PRIVATE)
+        val n = p.getInt("count", 0).coerceIn(0, 10)
+        if (n == 0) addTab("https://www.google.com")
+        else {
+            for (i in 0 until n) {
+                val id = p.getInt("id_" + i, nextId)
                 nextId = maxOf(nextId, id + 1)
-                val profile = prefs.getString("profile_$i", "tab_profile_$id") ?: "tab_profile_$id"
-                val url = prefs.getString("url_$i", "https://www.google.com") ?: "https://www.google.com"
-                val tab = BrowserTab(id, profile, url = url)
+                val profile = p.getString("profile_" + i, "whitetabs_" + id) ?: "whitetabs_" + id
+                val url = p.getString("url_" + i, "https://www.google.com") ?: "https://www.google.com"
+                val tab = BrowserTab(id, profile, url = url, jsEnabled = p.getBoolean("js_" + id, false))
                 tabs.add(tab)
-                createWebView(tab)
+                createWeb(tab)
             }
-            activeId = prefs.getInt("active", tabs.first().id).takeIf { wanted -> tabs.any { it.id == wanted } } ?: tabs.first().id
-            showActiveTab()
+            activeId = p.getInt("active", tabs.first().id).takeIf { wanted -> tabs.any { it.id == wanted } } ?: tabs.first().id
+            showActive()
         }
         renderTabs()
     }
@@ -76,43 +84,36 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(28, 28, 28, 28)
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(navy)
         }
-        root.addView(TextView(this).apply {
-            text = "Separate tab cookies are not supported by the WebView installed on this device. Update Android System WebView or Chrome, then reopen WhiteTabs Browser. No shared-cookie fallback is used."
-            textSize = 17f
-            setTextColor(ink)
-            gravity = Gravity.CENTER
-        })
+        root.addView(label("Separate cookie profiles are not supported by this device's Android System WebView. Update Android System WebView or Chrome and reopen WhiteTabs.", 17, Color.WHITE))
         setContentView(root)
     }
 
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(247, 248, 252))
         }
         val header = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(16, 10, 12, 10)
-            setBackgroundColor(Color.WHITE)
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(navy, navy2))
         }
-        header.addView(TextView(this).apply {
-            text = "WhiteTabs"
-            textSize = 20f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(ink)
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        countLabel = TextView(this).apply { textSize = 12f; setTextColor(muted) }
-        header.addView(countLabel)
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val brand = label("◈  WHITETABS", 19, Color.WHITE, true)
+        top.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        countLabel = label("0 / 10 TABS", 11, Color.rgb(202, 207, 255), true)
+        top.addView(countLabel)
+        header.addView(top)
+        header.addView(label("PRIVATE PROFILES  •  TEN INDEPENDENT SPACES", 10, Color.rgb(178, 188, 218)))
         root.addView(header)
-        root.addView(divider())
 
         val addressRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(10, 8, 10, 8)
+            setPadding(dp(12), dp(10), dp(12), dp(8))
+            setBackgroundColor(Color.WHITE)
         }
         address = EditText(this).apply {
             textSize = 14f
@@ -121,103 +122,110 @@ class MainActivity : Activity() {
             setTextColor(ink)
             setHintTextColor(muted)
             imeOptions = EditorInfo.IME_ACTION_GO
-            setPadding(14, 0, 14, 0)
-            background = rounded(Color.rgb(245, 247, 250), 14)
-            setSelectAllOnFocus(false)
+            setPadding(dp(13).toInt(), 0, dp(10).toInt(), 0)
+            background = rounded(pale, 14)
             setOnEditorActionListener { _, action, event ->
-                if (action == EditorInfo.IME_ACTION_GO || event?.keyCode == KeyEvent.KEYCODE_ENTER) {
-                    navigateFromAddress(); true
-                } else false
+                if (action == EditorInfo.IME_ACTION_GO || event?.keyCode == KeyEvent.KEYCODE_ENTER) { navigate(); true } else false
             }
         }
-        addressRow.addView(address, LinearLayout.LayoutParams(0, 46, 1f))
-        addressRow.addView(actionButton("GO", true) { navigateFromAddress() }, LinearLayout.LayoutParams(48, 42).apply { leftMargin = 8 })
+        addressRow.addView(address, LinearLayout.LayoutParams(0, dp(46).toInt(), 1f))
+        addressRow.addView(button("GO", true) { navigate() }, LinearLayout.LayoutParams(dp(54).toInt(), dp(44).toInt()).apply { leftMargin = dp(8).toInt() })
         root.addView(addressRow)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = 0
             visibility = View.GONE
         }
-        root.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 3))
-        root.addView(divider())
-
-        val tabScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        root.addView(progress, LinearLayout.LayoutParams(-1, dp(3).toInt()))
+        
+        val tabHeading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(8), dp(14), dp(4))
+        }
+        tabHeading.addView(label("YOUR TABS", 11, muted, true), LinearLayout.LayoutParams(0, -2, 1f))
+        tabHeading.addView(button("+ NEW TAB", true) { addTab("https://www.google.com") }, LinearLayout.LayoutParams(dp(105).toInt(), dp(34).toInt()))
+        root.addView(tabHeading)
+        val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         tabStrip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(8, 7, 8, 7)
+            setPadding(dp(10).toInt(), dp(5).toInt(), dp(10).toInt(), dp(9).toInt())
         }
-        tabScroll.addView(tabStrip)
-        root.addView(tabScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 54))
-        root.addView(divider())
+        scroll.addView(tabStrip)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, dp(94).toInt()))
+
         webHost = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
-        root.addView(webHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(webHost, LinearLayout.LayoutParams(-1, 0, 1f))
 
         val controls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(8, 8, 8, 8)
+            setPadding(dp(9), dp(8), dp(9), dp(8))
             setBackgroundColor(Color.WHITE)
         }
-        controls.addView(actionButton("‹", false) { currentWeb()?.let { if (it.canGoBack()) it.goBack() } }, weightParams())
-        controls.addView(actionButton("›", false) { currentWeb()?.let { if (it.canGoForward()) it.goForward() } }, weightParams())
-        controls.addView(actionButton("↻", false) { currentWeb()?.reload() }, weightParams())
-        controls.addView(actionButton("＋", true) { addTab("https://www.google.com") }, weightParams())
-        controls.addView(actionButton("Clear", false) { clearCurrentTab() }, weightParams())
-        root.addView(divider())
+        controls.addView(button("‹", false) { currentWeb()?.let { if (it.canGoBack()) it.goBack() } }, weight())
+        controls.addView(button("›", false) { currentWeb()?.let { if (it.canGoForward()) it.goForward() } }, weight())
+        controls.addView(button("↻", false) { currentWeb()?.reload() }, weight())
+        controls.addView(button("JS CODE", true) { showJavaScriptEditor() }, LinearLayout.LayoutParams(0, dp(44).toInt(), 1.45f).apply { leftMargin = dp(3).toInt(); rightMargin = dp(3).toInt() })
+        controls.addView(button("CLEAR", false) { clearTab(activeId) }, weight())
         root.addView(controls)
         setContentView(root)
     }
 
-    private fun weightParams() = LinearLayout.LayoutParams(0, 46, 1f).apply { leftMargin = 3; rightMargin = 3 }
+    private fun dp(v: Int): Int = (v * dp).toInt()
+    private fun weight() = LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) }
 
-    private fun actionButton(label: String, primary: Boolean, action: () -> Unit): TextView = TextView(this).apply {
-        text = label
-        textSize = if (label.length > 2) 13f else 22f
-        typeface = if (primary) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+    private fun label(text: String, size: Int, color: Int, bold: Boolean = false) = TextView(this).apply {
+        this.text = text
+        textSize = size.toFloat()
+        setTextColor(color)
+        if (bold) typeface = Typeface.DEFAULT_BOLD
+        gravity = Gravity.CENTER_VERTICAL
+    }
+
+    private fun button(text: String, primary: Boolean, action: () -> Unit) = TextView(this).apply {
+        this.text = text
+        textSize = if (text.length > 4) 11f else 19f
+        typeface = Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER
         setTextColor(if (primary) Color.WHITE else ink)
-        background = rounded(if (primary) blue else Color.rgb(245, 247, 250), 12)
+        background = rounded(if (primary) accent else pale, 12)
         setOnClickListener { action() }
     }
 
-    private fun rounded(color: Int, radiusDp: Int) = GradientDrawable().apply {
+    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
         setColor(color)
-        cornerRadius = radiusDp * resources.displayMetrics.density
+        cornerRadius = dp(radius).toFloat()
     }
 
-    private fun divider() = View(this).apply {
-        setBackgroundColor(line)
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
-    }
-
-    private fun addTab(initialUrl: String) {
+    private fun addTab(url: String) {
         if (tabs.size >= 10) {
-            Toast.makeText(this, "Maximum 10 tabs reached", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "All 10 tabs are in use", Toast.LENGTH_SHORT).show()
             return
         }
         val id = nextId++
-        val tab = BrowserTab(id, "whitetabs_$id", url = initialUrl)
+        val tab = BrowserTab(id, "whitetabs_profile_" + id, url = url)
         tabs.add(tab)
-        createWebView(tab)
-        activate(tab.id)
-        renderTabs()
+        createWeb(tab)
+        activate(id)
         saveTabs()
     }
 
-    private fun createWebView(tab: BrowserTab) {
-        val view = WebView(this)
-        // Must be the first WebView operation: each tab gets a distinct WebView profile.
-        WebViewCompat.setProfile(view, tab.profile)
-        view.settings.javaScriptEnabled = true
-        view.settings.domStorageEnabled = true
-        view.settings.loadsImagesAutomatically = true
-        view.settings.javaScriptCanOpenWindowsAutomatically = false
-        view.settings.setSupportMultipleWindows(false)
-        view.webViewClient = object : WebViewClient() {
+    private fun createWeb(tab: BrowserTab) {
+        val w = WebView(this)
+        // Assign profile before touching WebView settings: this isolates cookies and origin storage.
+        WebViewCompat.setProfile(w, tab.profile)
+        w.settings.javaScriptEnabled = true
+        w.settings.domStorageEnabled = true
+        w.settings.databaseEnabled = true
+        w.settings.loadsImagesAutomatically = true
+        w.settings.javaScriptCanOpenWindowsAutomatically = false
+        w.settings.setSupportMultipleWindows(false)
+        w.setBackgroundColor(Color.WHITE)
+        w.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 if (tab.id == activeId) {
                     progress.visibility = View.VISIBLE
-                    progress.progress = 5
                     if (url != null) address.setText(url)
                 }
             }
@@ -227,155 +235,222 @@ class MainActivity : Activity() {
                 if (tab.id == activeId) {
                     progress.visibility = View.GONE
                     address.setText(tab.url)
-                    renderTabs()
                 }
+                renderTabs()
                 saveTabs()
             }
         }
-        view.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+        w.webChromeClient = object : WebChromeClient() {
+            override fun onProgressChanged(view: WebView?, value: Int) {
                 if (tab.id == activeId) {
-                    progress.progress = newProgress
-                    progress.visibility = if (newProgress >= 100) View.GONE else View.VISIBLE
+                    progress.progress = value
+                    progress.visibility = if (value >= 100) View.GONE else View.VISIBLE
                 }
             }
             override fun onReceivedTitle(view: WebView?, title: String?) {
                 if (!title.isNullOrBlank()) tab.title = title
-                if (tab.id == activeId) renderTabs()
+                renderTabs()
             }
         }
-        tab.webView = view
-        view.loadUrl(tab.url)
+        tab.web = w
+        // Keep every tab's WebView attached; hide inactive views instead of destroying/reloading them.
+        webHost.addView(w, FrameLayout.LayoutParams(-1, -1))
+        w.visibility = if (tab.id == activeId) View.VISIBLE else View.INVISIBLE
+        w.loadUrl(tab.url)
     }
 
     private fun activate(id: Int) {
         if (tabs.none { it.id == id }) return
         activeId = id
-        showActiveTab()
+        tabs.forEach { it.web?.visibility = if (it.id == id) View.VISIBLE else View.INVISIBLE }
+        address.setText(tabs.first { it.id == id }.web?.url ?: tabs.first { it.id == id }.url)
         renderTabs()
         saveTabs()
     }
 
-    private fun showActiveTab() {
-        webHost.removeAllViews()
-        val tab = tabs.firstOrNull { it.id == activeId } ?: return
-        tab.webView?.let { webHost.addView(it, FrameLayout.LayoutParams(-1, -1)) }
-        address.setText(tab.url)
+    private fun showActive() {
+        tabs.forEach { it.web?.visibility = if (it.id == activeId) View.VISIBLE else View.INVISIBLE }
+        val t = tabs.firstOrNull { it.id == activeId } ?: return
+        address.setText(t.web?.url ?: t.url)
     }
 
     private fun renderTabs() {
         if (!::tabStrip.isInitialized) return
         tabStrip.removeAllViews()
-        countLabel.text = "${tabs.size}/10 tabs"
-        tabs.forEach { tab ->
-            val chip = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(12, 0, 8, 0)
-                background = rounded(if (tab.id == activeId) Color.rgb(232, 240, 255) else Color.rgb(245, 247, 250), 12)
+        countLabel.text = tabs.size.toString() + " / 10 TABS"
+        tabs.forEachIndexed { index, tab ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(10), dp(7), dp(8), dp(6))
+                background = rounded(if (tab.id == activeId) Color.rgb(235, 232, 255) else Color.WHITE, 13)
+                elevation = dp(2).toFloat()
                 setOnClickListener { activate(tab.id) }
             }
-            val title = TextView(this).apply {
-                text = tab.title.take(15)
-                textSize = 12f
-                setTextColor(if (tab.id == activeId) blue else ink)
-                maxWidth = (112 * resources.displayMetrics.density).toInt()
-                isSingleLine = true
-            }
-            chip.addView(title)
+            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            top.addView(label("TAB " + (index + 1), 11, if (tab.id == activeId) accent else ink, true), LinearLayout.LayoutParams(0, -2, 1f))
             val close = TextView(this).apply {
-                text = "  ×"
-                textSize = 17f
+                text = "×"
+                textSize = 19f
                 setTextColor(muted)
+                gravity = Gravity.CENTER
                 setOnClickListener { closeTab(tab.id) }
             }
-            chip.addView(close)
-            tabStrip.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 38).apply { rightMargin = 7 })
+            top.addView(close, LinearLayout.LayoutParams(dp(22), dp(22)))
+            card.addView(top)
+            card.addView(label(tab.title.take(15), 10, muted))
+            val clear = TextView(this).apply {
+                text = "⌫ CLEAR DATA"
+                textSize = 9f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.rgb(194, 65, 85))
+                gravity = Gravity.CENTER
+                background = rounded(Color.rgb(255, 237, 240), 8)
+                setOnClickListener { clearTab(tab.id) }
+            }
+            card.addView(clear, LinearLayout.LayoutParams(-1, dp(25)).apply { topMargin = dp(5) })
+            tabStrip.addView(card, LinearLayout.LayoutParams(dp(132), dp(82)).apply { rightMargin = dp(8) })
         }
     }
 
     private fun closeTab(id: Int) {
-        val index = tabs.indexOfFirst { it.id == id }
-        if (index < 0) return
-        val tab = tabs[index]
-        webHost.removeView(tab.webView)
-        tab.webView?.stopLoading()
-        tab.webView?.destroy()
-        tab.webView = null
-        tabs.removeAt(index)
+        val t = tabs.firstOrNull { it.id == id } ?: return
+        webHost.removeView(t.web)
+        t.web?.stopLoading()
+        t.web?.destroy()
+        tabs.remove(t)
         if (tabs.isEmpty()) {
             activeId = -1
             addTab("https://www.google.com")
-        } else if (activeId == id) {
-            activate(tabs[(index - 1).coerceAtLeast(0)].id)
-        }
+        } else if (activeId == id) activate(tabs.first().id)
         renderTabs()
         saveTabs()
     }
 
-    private fun clearCurrentTab() {
-        val tab = tabs.firstOrNull { it.id == activeId } ?: return
+    private fun clearTab(id: Int) {
+        val t = tabs.firstOrNull { it.id == id } ?: return
         AlertDialog.Builder(this)
-            .setTitle("Clear this tab's data?")
-            .setMessage("This permanently signs this tab out of websites and clears its cookies, site storage and browsing cache. Other tabs are not affected.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Clear data") { _, _ -> resetTabProfile(tab) }
+            .setTitle("Clear TAB " + (tabs.indexOf(t) + 1) + " data?")
+            .setMessage("Only this tab's cookies, login sessions, local storage, website data and cache will be deleted. Other tabs stay separate.")
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("CLEAR THIS TAB") { _, _ -> resetProfile(t) }
             .show()
     }
 
-    private fun resetTabProfile(tab: BrowserTab) {
-        val resumeUrl = tab.webView?.url ?: tab.url
-        webHost.removeView(tab.webView)
-        tab.webView?.stopLoading()
-        tab.webView?.destroy()
-        tab.webView = null
+    private fun resetProfile(t: BrowserTab) {
+        val resume = t.web?.url ?: t.url
+        webHost.removeView(t.web)
+        t.web?.stopLoading()
+        t.web?.destroy()
+        t.web = null
         try {
-            // Delete only after the tab WebView is destroyed. setProfile() will
-            // recreate the named profile when the replacement WebView is created.
-            ProfileStore.getInstance().deleteProfile(tab.profile)
-            tab.url = resumeUrl
-            tab.title = "New tab"
-            createWebView(tab)
-            if (tab.id == activeId) showActiveTab()
+            ProfileStore.getInstance().deleteProfile(t.profile)
+            t.url = resume
+            t.title = "New tab"
+            createWeb(t)
+            showActive()
             renderTabs()
             saveTabs()
-            Toast.makeText(this, "This tab's cookies and website data were cleared", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Only this tab's data was cleared", Toast.LENGTH_LONG).show()
         } catch (e: Exception) {
-            Toast.makeText(this, "Could not clear tab data: ${e.message ?: "unsupported WebView"}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Could not clear profile: " + (e.message ?: "WebView error"), Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun navigateFromAddress() {
+    private fun showJavaScriptEditor() {
+        val t = tabs.firstOrNull { it.id == activeId } ?: return
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(4))
+        }
+        val enabled = CheckBox(this).apply {
+            text = "Enable JavaScript for this tab"
+            isChecked = t.jsEnabled
+            setTextColor(ink)
+        }
+        val code = EditText(this).apply {
+            hint = "Write or paste JavaScript here..."
+            gravity = Gravity.TOP or Gravity.START
+            minLines = 7
+            maxLines = 12
+            textSize = 13f
+            setTextColor(ink)
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = rounded(pale, 10)
+            setText(getSharedPreferences("browser", MODE_PRIVATE).getString("code_" + t.id, ""))
+        }
+        box.addView(enabled)
+        box.addView(label("Runs in the currently selected page's main frame.", 11, muted))
+        box.addView(code, LinearLayout.LayoutParams(-1, dp(190)).apply { topMargin = dp(8) })
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("TAB " + (tabs.indexOf(t) + 1) + " • JavaScript")
+            .setView(box)
+            .setNegativeButton("CLOSE", null)
+            .setNeutralButton("SAVE", null)
+            .setPositiveButton("RUN", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                t.jsEnabled = enabled.isChecked
+                getSharedPreferences("browser", MODE_PRIVATE).edit()
+                    .putBoolean("js_" + t.id, t.jsEnabled)
+                    .putString("code_" + t.id, code.text.toString()).apply()
+                Toast.makeText(this, "JavaScript setting saved for this tab", Toast.LENGTH_SHORT).show()
+            }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                t.jsEnabled = enabled.isChecked
+                getSharedPreferences("browser", MODE_PRIVATE).edit()
+                    .putBoolean("js_" + t.id, t.jsEnabled)
+                    .putString("code_" + t.id, code.text.toString()).apply()
+                if (!t.jsEnabled) {
+                    Toast.makeText(this, "Enable JavaScript for this tab first", Toast.LENGTH_SHORT).show()
+                } else {
+                    val script = code.text.toString()
+                    if (script.isNotBlank()) {
+                        t.web?.evaluateJavascript(script, null)
+                        Toast.makeText(this, "Script sent to TAB " + (tabs.indexOf(t) + 1), Toast.LENGTH_SHORT).show()
+                    }
+                }
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun navigate() {
         val raw = address.text.toString().trim()
         if (raw.isEmpty()) return
-        val target = if (raw.contains(" ")) {
-            "https://www.google.com/search?q=" + URLEncoder.encode(raw, "UTF-8")
-        } else if (raw.startsWith("http://") || raw.startsWith("https://")) raw
-        else if (raw.contains(".") && !raw.startsWith(".")) "https://$raw"
-        else "https://www.google.com/search?q=" + URLEncoder.encode(raw, "UTF-8")
+        val target = when {
+            raw.startsWith("https://") || raw.startsWith("http://") -> raw
+            raw.contains(" ") || !raw.contains(".") -> "https://www.google.com/search?q=" + URLEncoder.encode(raw, "UTF-8")
+            else -> "https://" + raw
+        }
         currentWeb()?.loadUrl(target)
         address.clearFocus()
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(address.windowToken, 0)
     }
 
-    private fun currentWeb() = tabs.firstOrNull { it.id == activeId }?.webView
+    private fun currentWeb() = tabs.firstOrNull { it.id == activeId }?.web
     private fun hostName(url: String?): String = try { android.net.Uri.parse(url).host ?: "New tab" } catch (_: Exception) { "New tab" }
 
     private fun saveTabs() {
-        val prefs = getSharedPreferences("browser", MODE_PRIVATE).edit()
-        prefs.putInt("count", tabs.size)
-        prefs.putInt("active", activeId)
-        tabs.forEachIndexed { index, tab ->
-            prefs.putInt("id_$index", tab.id)
-            prefs.putString("profile_$index", tab.profile)
-            prefs.putString("url_$index", tab.webView?.url ?: tab.url)
+        val p = getSharedPreferences("browser", MODE_PRIVATE).edit()
+        p.putInt("count", tabs.size)
+        p.putInt("active", activeId)
+        tabs.forEachIndexed { i, t ->
+            p.putInt("id_" + i, t.id)
+            p.putString("profile_" + i, t.profile)
+            p.putString("url_" + i, t.web?.url ?: t.url)
+            p.putBoolean("js_" + t.id, t.jsEnabled)
         }
-        prefs.apply()
+        p.apply()
     }
 
+    @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        val web = currentWeb()
-        if (web?.canGoBack() == true) web.goBack() else if (tabs.size > 1) closeTab(activeId) else super.onBackPressed()
+        val w = currentWeb()
+        if (w?.canGoBack() == true) w.goBack()
+        else if (tabs.size > 1) closeTab(activeId)
+        else super.onBackPressed()
     }
 
     override fun onPause() {
@@ -384,7 +459,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        tabs.forEach { it.webView?.destroy() }
+        // Do not pauseTimers() on tab switches; Android may still throttle background pages.
+        tabs.forEach { it.web?.destroy() }
         super.onDestroy()
     }
 }
