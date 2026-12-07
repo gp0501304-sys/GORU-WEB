@@ -47,6 +47,7 @@ class MainActivity : Activity() {
     private lateinit var tabStrip: LinearLayout
     private lateinit var webHost: FrameLayout
     private lateinit var spreadsheetButton: TextView
+    private lateinit var autoclickerButton: TextView
     private lateinit var address: EditText
     private lateinit var countLabel: TextView
     private lateinit var progress: ProgressBar
@@ -196,6 +197,18 @@ class MainActivity : Activity() {
             setOnClickListener { showSpreadsheet() }
         }
         webHost.addView(spreadsheetButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply { rightMargin = dp(16); bottomMargin = dp(18) })
+        autoclickerButton = TextView(this).apply {
+            text = "◎"
+            textSize = 25f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(22, 145, 112)) }
+            elevation = dp(8).toFloat()
+            contentDescription = "Open per-tab autoclicker"
+            setOnClickListener { showAutoclickerManager() }
+        }
+        webHost.addView(autoclickerButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply { rightMargin = dp(16); bottomMargin = dp(82) })
 
         setContentView(root)
     }
@@ -264,6 +277,10 @@ class MainActivity : Activity() {
                     progress.visibility = View.GONE
                     address.setText(tab.url)
                 }
+                // Restore this tab's independent autoclicker after each navigation.
+                if (getSharedPreferences("browser", MODE_PRIVATE).getBoolean("auto_enabled_" + tab.id, false)) {
+                    startTabAutoclicker(tab.id)
+                }
                 // Run each enabled saved script independently after page load.
                 if (tab.jsEnabled && tab.jsAutoRun) {
                     loadScripts(tab.id).filter { it.enabled && it.code.isNotBlank() }
@@ -289,6 +306,7 @@ class MainActivity : Activity() {
         // Keep every tab's WebView attached; hide inactive views instead of destroying/reloading them.
         webHost.addView(w, FrameLayout.LayoutParams(-1, -1))
         spreadsheetButton.bringToFront()
+        autoclickerButton.bringToFront()
         w.visibility = if (tab.id == activeId) View.VISIBLE else View.INVISIBLE
         w.loadUrl(tab.url)
     }
@@ -506,6 +524,128 @@ class MainActivity : Activity() {
         }
         dialog.show()
     }
+
+    // Each tab stores its own click points, interval, scroll direction and running state.
+    private fun showAutoclickerManager() {
+        val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
+        outer.addView(label("Choose which tabs should run their own autoclicker. Configure each tab separately.", 12, muted))
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        tabs.forEachIndexed { index, tab ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(5), 0, dp(5)) }
+            val enabled = CheckBox(this).apply {
+                text = "TAB " + (index + 1)
+                isChecked = getSharedPreferences("browser", MODE_PRIVATE).getBoolean("auto_enabled_" + tab.id, false)
+                setTextColor(ink)
+                setOnCheckedChangeListener { _, checked ->
+                    getSharedPreferences("browser", MODE_PRIVATE).edit().putBoolean("auto_enabled_" + tab.id, checked).apply()
+                    if (checked) startTabAutoclicker(tab.id) else stopTabAutoclicker(tab.id)
+                }
+            }
+            row.addView(enabled, LinearLayout.LayoutParams(0, dp(44), 1f))
+            row.addView(button("CONFIGURE", true) { showAutoclickerConfig(tab.id) }, LinearLayout.LayoutParams(dp(104), dp(38)))
+            list.addView(row)
+        }
+        val scroll = ScrollView(this).apply { addView(list) }
+        outer.addView(scroll, LinearLayout.LayoutParams(-1, dp(360)))
+        AlertDialog.Builder(this).setTitle("Goru Autoclicker • Per tab").setView(outer)
+            .setNegativeButton("DONE", null).show()
+    }
+
+    private fun showAutoclickerConfig(tabId: Int) {
+        val tab = tabs.firstOrNull { it.id == tabId } ?: return
+        val prefs = getSharedPreferences("browser", MODE_PRIVATE)
+        val interval = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(prefs.getInt("auto_interval_" + tabId, 1000).toString())
+            hint = "Interval in milliseconds (minimum 100)"
+        }
+        val direction = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("No scrolling", "Up", "Down", "Left", "Right"))
+            setSelection(prefs.getInt("auto_direction_" + tabId, 0).coerceIn(0, 4))
+        }
+        val amount = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(prefs.getInt("auto_scroll_amount_" + tabId, 30).toString())
+            hint = "Scroll pixels per tick"
+        }
+        val info = label("Click points are selected directly on this tab's webpage. Add several points before starting.", 11, muted)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
+        box.addView(label("Click interval (ms)", 12, ink, true))
+        box.addView(interval)
+        box.addView(label("Automatic scroll direction", 12, ink, true))
+        box.addView(direction)
+        box.addView(label("Scroll amount per tick (pixels)", 12, ink, true))
+        box.addView(amount)
+        box.addView(info)
+        val dialog = AlertDialog.Builder(this).setTitle("TAB " + (tabs.indexOf(tab) + 1) + " • Settings")
+            .setView(box).setNegativeButton("CLOSE", null).setNeutralButton("PICK POINTS", null)
+            .setPositiveButton("SAVE & START", null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val web = tab.web ?: return@setOnClickListener
+                web.evaluateJavascript("(function(){window.__goruPickPoints=[];if(window.__goruPickHandler)document.removeEventListener('click',window.__goruPickHandler,true);window.__goruPickHandler=function(e){e.preventDefault();e.stopImmediatePropagation();window.__goruPickPoints.push([e.clientX/Math.max(1,innerWidth),e.clientY/Math.max(1,innerHeight)]);var b=document.getElementById('__goru_pick_badge');if(b)b.textContent='Points: '+window.__goruPickPoints.length;};document.addEventListener('click',window.__goruPickHandler,true);var b=document.getElementById('__goru_pick_badge');if(!b){b=document.createElement('div');b.id='__goru_pick_badge';b.style='position:fixed;z-index:2147483647;top:8px;left:8px;background:#168f70;color:white;padding:10px;border-radius:9px;font: bold 14px sans-serif';document.documentElement.appendChild(b);}b.textContent='Tap webpage to add click points';return true;})()", null)
+                Toast.makeText(this, "Tap each desired webpage position, then press FINISH PICKING", Toast.LENGTH_LONG).show()
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).text = "FINISH PICKING"
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                    web.evaluateJavascript("(function(){document.removeEventListener('click',window.__goruPickHandler,true);var b=document.getElementById('__goru_pick_badge');if(b)b.remove();return JSON.stringify(window.__goruPickPoints||[]);})()") { result ->
+                        try {
+                            val decoded = org.json.JSONTokener(result ?: "[]").nextValue() as? String ?: "[]"
+                            val points = JSONArray(decoded)
+                            prefs.edit().putString("auto_points_" + tabId, points.toString()).apply()
+                            Toast.makeText(this, points.length().toString() + " click point(s) saved", Toast.LENGTH_SHORT).show()
+                            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).text = "PICK POINTS"
+                        } catch (_: Exception) {
+                            Toast.makeText(this, "Could not read points. Try again.", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val ms = interval.text.toString().toLongOrNull()?.coerceIn(100L, 60000L) ?: 1000L
+                val px = amount.text.toString().toIntOrNull()?.coerceIn(1, 2000) ?: 30
+                prefs.edit().putInt("auto_interval_" + tabId, ms.toInt())
+                    .putInt("auto_direction_" + tabId, direction.selectedItemPosition)
+                    .putInt("auto_scroll_amount_" + tabId, px)
+                    .putBoolean("auto_enabled_" + tabId, true).apply()
+                startTabAutoclicker(tabId)
+                dialog.dismiss()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun startTabAutoclicker(tabId: Int) {
+        val tab = tabs.firstOrNull { it.id == tabId } ?: return
+        val web = tab.web ?: return
+        val prefs = getSharedPreferences("browser", MODE_PRIVATE)
+        val points = prefs.getString("auto_points_" + tabId, "[]") ?: "[]"
+        val interval = prefs.getInt("auto_interval_" + tabId, 1000).coerceIn(100, 60000)
+        val direction = prefs.getInt("auto_direction_" + tabId, 0).coerceIn(0, 4)
+        val amount = prefs.getInt("auto_scroll_amount_" + tabId, 30).coerceIn(1, 2000)
+        val jsPoints = try { JSONArray(points).toString() } catch (_: Exception) { "[]" }
+        val dx = if (direction == 3) -amount else if (direction == 4) amount else 0
+        val dy = if (direction == 1) -amount else if (direction == 2) amount else 0
+        val script = """
+            (function(){
+              if(window.__goruAutoTimer)clearInterval(window.__goruAutoTimer);
+              window.__goruAutoPoints=$jsPoints;window.__goruAutoIndex=0;
+              window.__goruAutoTimer=setInterval(function(){
+                var p=window.__goruAutoPoints||[];
+                if(p.length){var q=p[window.__goruAutoIndex++%p.length];var x=Math.max(0,Math.min(innerWidth-1,q[0]*innerWidth));var y=Math.max(0,Math.min(innerHeight-1,q[1]*innerHeight));var el=document.elementFromPoint(x,y);if(el)el.click();}
+                if($dx!==0||$dy!==0)window.scrollBy($dx,$dy);
+              },$interval);
+              return true;
+            })();
+        """.trimIndent()
+        web.evaluateJavascript(script, null)
+    }
+
+    private fun stopTabAutoclicker(tabId: Int) {
+        tabs.firstOrNull { it.id == tabId }?.web?.evaluateJavascript(
+            "if(window.__goruAutoTimer){clearInterval(window.__goruAutoTimer);window.__goruAutoTimer=null;}true;", null)
+    }
+
     private fun spreadsheetData(): JSONArray {
         val raw = getSharedPreferences("browser", MODE_PRIVATE).getString("floating_sheet_v1", null)
         return try { if (raw.isNullOrBlank()) JSONArray() else JSONArray(raw) }
