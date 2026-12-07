@@ -204,9 +204,21 @@ class MainActivity : Activity() {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(accent) }
             elevation = dp(8).toFloat()
             contentDescription = "Open floating spreadsheet"
-            setOnClickListener { showFloatingTools() }
+            setOnClickListener { showSpreadsheet() }
         }
         webHost.addView(sheetButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply { rightMargin = dp(16); bottomMargin = dp(18) })
+        val vpnButton = TextView(this).apply {
+            text = "VPN"
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(navy2); setStroke(dp(2), accent) }
+            elevation = dp(8).toFloat()
+            contentDescription = "Open VPN options"
+            setOnClickListener { showVpnTools() }
+        }
+        webHost.addView(vpnButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply { rightMargin = dp(16); bottomMargin = dp(82) })
         setContentView(root)
     }
 
@@ -529,19 +541,17 @@ class MainActivity : Activity() {
             .putString("floating_sheet_v1", data.toString()).apply()
     }
 
-    private fun showFloatingTools() {
+    private fun showVpnTools() {
         val options = arrayOf(
             "Proton VPN  •  Open app",
-            "NordVPN  •  Open app",
-            "Goru Spreadsheet"
+            "NordVPN  •  Open app"
         )
         AlertDialog.Builder(this)
-            .setTitle("Goru Floating Tools")
+            .setTitle("Goru VPN")
             .setItems(options) { _, which ->
                 when (which) {
                     0 -> openVpnProvider("ch.protonvpn.android", "Proton VPN")
                     1 -> openVpnProvider("com.nordvpn.android", "NordVPN")
-                    2 -> showSpreadsheet()
                 }
             }
             .setNegativeButton("CLOSE", null)
