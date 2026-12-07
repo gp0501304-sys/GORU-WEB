@@ -169,7 +169,7 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(4), dp(12), dp(2))
         }
         tabHeading.addView(label("YOUR TABS", 11, muted, true), LinearLayout.LayoutParams(0, -2, 1f))
-        countLabel = label("10 / 10 TABS", 10, muted, true)
+        countLabel = label("10 / 20 TABS", 10, muted, true)
         tabHeading.addView(countLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
         tabHeading.addView(button("+ NEW TAB", true) { addTab("https://www.instagram.com/") }, LinearLayout.LayoutParams(dp(92).toInt(), dp(30).toInt()))
         root.addView(tabHeading)
@@ -214,8 +214,8 @@ class MainActivity : Activity() {
     }
 
     private fun addTab(url: String) {
-        if (tabs.size >= 10) {
-            Toast.makeText(this, "All 10 tabs are in use", Toast.LENGTH_SHORT).show()
+        if (tabs.size >= maxTabs) {
+            Toast.makeText(this, "Maximum of " + maxTabs + " tabs reached", Toast.LENGTH_SHORT).show()
             return
         }
         val id = nextId++
