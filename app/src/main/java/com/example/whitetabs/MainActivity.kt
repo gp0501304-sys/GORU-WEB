@@ -116,7 +116,7 @@ class MainActivity : Activity() {
         }
         address = EditText(this).apply {
             textSize = 14f
-            singleLine = true
+            isSingleLine = true
             hint = "Search or enter website"
             setTextColor(ink)
             setHintTextColor(muted)
