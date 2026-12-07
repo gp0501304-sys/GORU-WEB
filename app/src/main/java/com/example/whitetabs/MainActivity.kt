@@ -129,8 +129,38 @@ class MainActivity : Activity() {
                 if (action == EditorInfo.IME_ACTION_GO || event?.keyCode == KeyEvent.KEYCODE_ENTER) { navigate(); true } else false
             }
         }
-        addressRow.addView(address, LinearLayout.LayoutParams(resources.displayMetrics.widthPixels / 2, dp(46).toInt()))
-        addressRow.addView(button("GO", true) { navigate() }, LinearLayout.LayoutParams(dp(54).toInt(), dp(44).toInt()).apply { leftMargin = dp(8).toInt() })
+        // Compact navigation toolbar shares this row with a short address field.
+        // The address field occupies approximately one quarter of the screen width.
+        addressRow.addView(address, LinearLayout.LayoutParams(
+            (resources.displayMetrics.widthPixels / 4 - dp(8)).coerceAtLeast(dp(72)),
+            dp(42).toInt()
+        ))
+        addressRow.addView(button("GO", true) { navigate() },
+            LinearLayout.LayoutParams(dp(34).toInt(), dp(40).toInt()).apply { leftMargin = dp(4).toInt() })
+
+        fun tool(text: String, width: Int, primary: Boolean = false, action: () -> Unit) {
+            val b = button(text, primary, action).apply {
+                textSize = if (text.length > 3) 9f else 12f
+                contentDescription = when (text) {
+                    "‹" -> "Back"
+                    "›" -> "Forward"
+                    "↻" -> "Refresh"
+                    "JS" -> "JavaScript editor"
+                    "CLR" -> "Clear current tab data"
+                    "ALL" -> "Clear all tabs data"
+                    else -> text
+                }
+            }
+            addressRow.addView(b, LinearLayout.LayoutParams(dp(width).toInt(), dp(40).toInt()).apply {
+                leftMargin = dp(3).toInt()
+            })
+        }
+        tool("‹", 29) { currentWeb()?.let { if (it.canGoBack()) it.goBack() } }
+        tool("›", 29) { currentWeb()?.let { if (it.canGoForward()) it.goForward() } }
+        tool("↻", 30) { currentWeb()?.reload() }
+        tool("JS", 38, true) { showJavaScriptEditor() }
+        tool("CLR", 36) { clearTab(activeId) }
+        tool("ALL", 42, true) { confirmClearAll() }
         root.addView(addressRow)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -158,19 +188,6 @@ class MainActivity : Activity() {
         webHost = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
         root.addView(webHost, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(9), dp(8), dp(9), dp(8))
-            setBackgroundColor(Color.WHITE)
-        }
-        controls.addView(button("‹", false) { currentWeb()?.let { if (it.canGoBack()) it.goBack() } }, weight())
-        controls.addView(button("›", false) { currentWeb()?.let { if (it.canGoForward()) it.goForward() } }, weight())
-        controls.addView(button("↻", false) { currentWeb()?.reload() }, weight())
-        controls.addView(button("JS CODE", true) { showJavaScriptEditor() }, LinearLayout.LayoutParams(0, dp(44).toInt(), 1.45f).apply { leftMargin = dp(3).toInt(); rightMargin = dp(3).toInt() })
-        controls.addView(button("CLEAR", false) { clearTab(activeId) }, weight())
-        controls.addView(button("CLEAR ALL", true) { confirmClearAll() }, LinearLayout.LayoutParams(0, dp(44).toInt(), 1.35f).apply { leftMargin = dp(3).toInt(); rightMargin = dp(3).toInt() })
-        root.addView(controls)
         setContentView(root)
     }
 
