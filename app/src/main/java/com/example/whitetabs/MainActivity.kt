@@ -22,8 +22,12 @@ import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.net.URLEncoder
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : Activity() {
+    private data class JsScript(val name: String, val code: String, val enabled: Boolean = true)
+
     private data class BrowserTab(
         val id: Int,
         val profile: String,
@@ -242,11 +246,10 @@ class MainActivity : Activity() {
                     progress.visibility = View.GONE
                     address.setText(tab.url)
                 }
-                // Run this tab's saved script after each page load only when both switches are enabled.
-                val prefs = getSharedPreferences("browser", MODE_PRIVATE)
+                // Run each enabled saved script independently after page load.
                 if (tab.jsEnabled && tab.jsAutoRun) {
-                    val savedScript = prefs.getString("code_" + tab.id, "").orEmpty()
-                    if (savedScript.isNotBlank()) view?.evaluateJavascript(savedScript, null)
+                    loadScripts(tab.id).filter { it.enabled && it.code.isNotBlank() }
+                        .forEach { view?.evaluateJavascript(it.code, null) }
                 }
                 renderTabs()
                 saveTabs()
