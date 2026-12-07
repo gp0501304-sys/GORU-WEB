@@ -37,6 +37,7 @@ class MainActivity : Activity() {
     private val runningTasks = mutableMapOf<Int, SavedTask>()
     private val runningIndexes = mutableMapOf<Int, Int>()
     private val taskCallbacks = mutableMapOf<Int, Runnable>()
+    private val taskRetries = mutableMapOf<Int, Int>()
     private data class JsScript(val name: String, val code: String, val enabled: Boolean = true)
 
     private data class BrowserTab(
@@ -750,6 +751,7 @@ class MainActivity : Activity() {
         if (task.actions.isEmpty()) { Toast.makeText(this, "This task has no actions", Toast.LENGTH_SHORT).show(); return }
         runningTasks[tabId] = task
         runningIndexes[tabId] = 0
+        taskRetries[tabId] = 0
         Toast.makeText(this, "Running " + task.name + " in TAB " + (tabs.indexOfFirst { it.id == tabId } + 1), Toast.LENGTH_SHORT).show()
         runTaskStep(tabId)
     }
@@ -759,7 +761,7 @@ class MainActivity : Activity() {
         val task = runningTasks[tabId] ?: return
         val index = runningIndexes[tabId] ?: 0
         if (index >= task.actions.size) {
-            runningTasks.remove(tabId); runningIndexes.remove(tabId)
+            runningTasks.remove(tabId); runningIndexes.remove(tabId); taskRetries.remove(tabId)
             Toast.makeText(this, "Task finished: " + task.name, Toast.LENGTH_SHORT).show()
             return
         }
@@ -769,16 +771,24 @@ class MainActivity : Activity() {
         val selector = JSONObject.quote(action.selector)
         val value = JSONObject.quote(action.value)
         val js = if (action.kind == "select") {
-            "(function(){var e=document.querySelector($selector);if(!e)return false;e.value=$value;e.dispatchEvent(new Event('change',{bubbles:true}));return true;})()"
+            "(function(){try{var e=document.querySelector($selector);if(!e)return false;e.value=$value;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return true;}catch(x){return false;}})()"
         } else {
-            "(function(){var e=document.querySelector($selector);if(!e)return false;e.click();return true;})()"
+            "(function(){try{var e=document.querySelector($selector);if(!e)return false;e.scrollIntoView({block:'center',inline:'center'});e.click();return true;}catch(x){return false;}})()"
         }
         web.evaluateJavascript(js) { result ->
             if (!runningTasks.containsKey(tabId)) return@evaluateJavascript
             if (result != "true") {
-                stopTask(tabId)
-                Toast.makeText(this, "Task stopped: a recorded webpage element was not found. Review the page and record again.", Toast.LENGTH_LONG).show()
+                val retries = (taskRetries[tabId] ?: 0) + 1
+                taskRetries[tabId] = retries
+                if (retries <= 15) {
+                    // Dynamic pages often create controls after the initial page load.
+                    scheduleTaskStep(tabId, 1000)
+                } else {
+                    stopTask(tabId)
+                    Toast.makeText(this, "Task stopped: element still missing after 15 seconds. The website may have changed; record that step again.", Toast.LENGTH_LONG).show()
+                }
             } else {
+                taskRetries[tabId] = 0
                 runningIndexes[tabId] = index + 1
                 scheduleTaskStep(tabId, 1200)
             }
@@ -795,6 +805,7 @@ class MainActivity : Activity() {
     private fun stopTask(tabId: Int) {
         runningTasks.remove(tabId)
         runningIndexes.remove(tabId)
+        taskRetries.remove(tabId)
         taskCallbacks.remove(tabId)?.let { taskHandler.removeCallbacks(it) }
         Toast.makeText(this, "Task stopped for this tab", Toast.LENGTH_SHORT).show()
     }
