@@ -721,7 +721,7 @@ class MainActivity : Activity() {
     private fun pauseTabAutoclicker(tabId: Int) {
         getSharedPreferences("browser", MODE_PRIVATE).edit().putBoolean("auto_paused_" + tabId, true).apply()
         tabs.firstOrNull { it.id == tabId }?.web?.evaluateJavascript(
-            "if(window.__goruAutoTimer){clearInterval(window.__goruAutoTimer);window.__goruAutoTimer=null;}true;", null)
+            "if(window.__goruAutoTimer){clearInterval(window.__goruAutoTimer);window.__goruAutoTimer=null;}if(window.__goruTextDetectTimer){clearInterval(window.__goruTextDetectTimer);window.__goruTextDetectTimer=null;}true;", null)
     }
 
     private fun stopTabAutoclicker(tabId: Int) {
