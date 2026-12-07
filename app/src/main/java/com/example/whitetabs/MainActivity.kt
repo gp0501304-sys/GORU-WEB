@@ -30,7 +30,8 @@ class MainActivity : Activity() {
         var title: String = "New tab",
         var url: String = "https://www.google.com",
         var web: WebView? = null,
-        var jsEnabled: Boolean = false
+        var jsEnabled: Boolean = false,
+        var jsAutoRun: Boolean = false
     )
 
     private val tabs = mutableListOf<BrowserTab>()
@@ -65,7 +66,12 @@ class MainActivity : Activity() {
         // Always create ten fixed slots, each with its own persistent profile.
         for (id in 1..10) {
             val profile = "whitetabs_profile_" + id
-            val tab = BrowserTab(id, profile, url = "https://www.instagram.com/", jsEnabled = p.getBoolean("js_" + id, false))
+            val tab = BrowserTab(
+                id, profile,
+                url = "https://www.instagram.com/",
+                jsEnabled = p.getBoolean("js_" + id, false),
+                jsAutoRun = p.getBoolean("js_auto_" + id, false)
+            )
             tabs.add(tab)
             createWeb(tab)
         }
@@ -231,6 +237,12 @@ class MainActivity : Activity() {
                 if (tab.id == activeId) {
                     progress.visibility = View.GONE
                     address.setText(tab.url)
+                }
+                // Run this tab's saved script after each page load only when both switches are enabled.
+                val prefs = getSharedPreferences("browser", MODE_PRIVATE)
+                if (tab.jsEnabled && tab.jsAutoRun) {
+                    val savedScript = prefs.getString("code_" + tab.id, "").orEmpty()
+                    if (savedScript.isNotBlank()) view?.evaluateJavascript(savedScript, null)
                 }
                 renderTabs()
                 saveTabs()
@@ -406,6 +418,11 @@ class MainActivity : Activity() {
             isChecked = t.jsEnabled
             setTextColor(ink)
         }
+        val autoRun = CheckBox(this).apply {
+            text = "Autorun saved JavaScript whenever a page loads"
+            isChecked = t.jsAutoRun
+            setTextColor(ink)
+        }
         val code = EditText(this).apply {
             hint = "Write or paste JavaScript here..."
             gravity = Gravity.TOP or Gravity.START
@@ -418,7 +435,8 @@ class MainActivity : Activity() {
             setText(getSharedPreferences("browser", MODE_PRIVATE).getString("code_" + t.id, ""))
         }
         box.addView(enabled)
-        box.addView(label("Runs in the currently selected page's main frame.", 11, muted))
+        box.addView(autoRun)
+        box.addView(label("Autorun works only when custom scripts are allowed. It runs after each completed page load in this tab.", 11, muted))
         box.addView(code, LinearLayout.LayoutParams(-1, dp(190)).apply { topMargin = dp(8) })
         val dialog = AlertDialog.Builder(this)
             .setTitle("TAB " + (tabs.indexOf(t) + 1) + " • JavaScript")
@@ -430,15 +448,19 @@ class MainActivity : Activity() {
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 t.jsEnabled = enabled.isChecked
+                t.jsAutoRun = autoRun.isChecked
                 getSharedPreferences("browser", MODE_PRIVATE).edit()
                     .putBoolean("js_" + t.id, t.jsEnabled)
+                    .putBoolean("js_auto_" + t.id, t.jsAutoRun)
                     .putString("code_" + t.id, code.text.toString()).apply()
                 Toast.makeText(this, "JavaScript setting saved for this tab", Toast.LENGTH_SHORT).show()
             }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 t.jsEnabled = enabled.isChecked
+                t.jsAutoRun = autoRun.isChecked
                 getSharedPreferences("browser", MODE_PRIVATE).edit()
                     .putBoolean("js_" + t.id, t.jsEnabled)
+                    .putBoolean("js_auto_" + t.id, t.jsAutoRun)
                     .putString("code_" + t.id, code.text.toString()).apply()
                 if (!t.jsEnabled) {
                     Toast.makeText(this, "Allow custom scripts in this tab first", Toast.LENGTH_SHORT).show()
