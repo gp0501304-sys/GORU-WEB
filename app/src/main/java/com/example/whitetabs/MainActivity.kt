@@ -636,7 +636,7 @@ class MainActivity : Activity() {
                 val ms = interval.text.toString().toLongOrNull()?.coerceIn(100L, 60000L) ?: 1000L
                 val px = amount.text.toString().toIntOrNull()?.coerceIn(1, 2000) ?: 30
                 val detectMs = detectInterval.text.toString().toLongOrNull()?.coerceIn(100L, 60000L) ?: 1000L
-                val savedTargets = textTargets.text.toString().lines().map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString("\\n")
+                val savedTargets = textTargets.text.toString().lines().map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString("\n")
                 prefs.edit().putInt("auto_interval_" + tabId, ms.toInt())
                     .putInt("auto_direction_" + tabId, direction.selectedItemPosition)
                     .putInt("auto_scroll_amount_" + tabId, px)
