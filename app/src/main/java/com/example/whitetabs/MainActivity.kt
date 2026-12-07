@@ -96,19 +96,6 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.rgb(247, 248, 252))
         }
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(12), dp(18), dp(12))
-            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(navy, navy2))
-        }
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val brand = label("◈  WHITETABS", 19, Color.WHITE, true)
-        top.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        countLabel = label("0 / 10 TABS", 11, Color.rgb(202, 207, 255), true)
-        top.addView(countLabel)
-        header.addView(top)
-        header.addView(label("PRIVATE PROFILES  •  TEN INDEPENDENT SPACES", 10, Color.rgb(178, 188, 218)))
-        root.addView(header)
 
         val addressRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -172,10 +159,10 @@ class MainActivity : Activity() {
         val tabHeading = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(8), dp(14), dp(4))
+            setPadding(dp(12), dp(4), dp(12), dp(2))
         }
         tabHeading.addView(label("YOUR TABS", 11, muted, true), LinearLayout.LayoutParams(0, -2, 1f))
-        tabHeading.addView(button("+ NEW TAB", true) { addTab("https://www.instagram.com/") }, LinearLayout.LayoutParams(dp(105).toInt(), dp(34).toInt()))
+        tabHeading.addView(button("+ NEW TAB", true) { addTab("https://www.instagram.com/") }, LinearLayout.LayoutParams(dp(92).toInt(), dp(30).toInt()))
         root.addView(tabHeading)
         val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         tabStrip = LinearLayout(this).apply {
@@ -183,7 +170,7 @@ class MainActivity : Activity() {
             setPadding(dp(10).toInt(), dp(5).toInt(), dp(10).toInt(), dp(9).toInt())
         }
         scroll.addView(tabStrip)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, dp(94).toInt()))
+        root.addView(scroll, LinearLayout.LayoutParams(-1, dp(76).toInt()))
 
         webHost = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
         root.addView(webHost, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -306,7 +293,7 @@ class MainActivity : Activity() {
         tabs.forEachIndexed { index, tab ->
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(10), dp(7), dp(8), dp(6))
+                setPadding(dp(9), dp(5), dp(7), dp(4))
                 background = rounded(if (tab.id == activeId) Color.rgb(235, 232, 255) else Color.WHITE, 13)
                 elevation = dp(2).toFloat()
                 setOnClickListener { activate(tab.id) }
@@ -332,8 +319,8 @@ class MainActivity : Activity() {
                 background = rounded(Color.rgb(255, 237, 240), 8)
                 setOnClickListener { clearTab(tab.id) }
             }
-            card.addView(clear, LinearLayout.LayoutParams(-1, dp(25)).apply { topMargin = dp(5) })
-            tabStrip.addView(card, LinearLayout.LayoutParams(dp(132), dp(82)).apply { rightMargin = dp(8) })
+            card.addView(clear, LinearLayout.LayoutParams(-1, dp(21)).apply { topMargin = dp(3) })
+            tabStrip.addView(card, LinearLayout.LayoutParams(dp(124), dp(66)).apply { rightMargin = dp(7) })
         }
     }
 
