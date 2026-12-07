@@ -204,7 +204,7 @@ class MainActivity : Activity() {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(accent) }
             elevation = dp(8).toFloat()
             contentDescription = "Open floating spreadsheet"
-            setOnClickListener { showSpreadsheet() }
+            setOnClickListener { showFloatingTools() }
         }
         webHost.addView(sheetButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply { rightMargin = dp(16); bottomMargin = dp(18) })
         setContentView(root)
@@ -527,6 +527,60 @@ class MainActivity : Activity() {
     private fun saveSpreadsheet(data: JSONArray) {
         getSharedPreferences("browser", MODE_PRIVATE).edit()
             .putString("floating_sheet_v1", data.toString()).apply()
+    }
+
+    private fun showFloatingTools() {
+        val options = arrayOf(
+            "Proton VPN  •  Open app",
+            "NordVPN  •  Open app",
+            "Goru Spreadsheet"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Goru Floating Tools")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> openVpnProvider("ch.protonvpn.android", "Proton VPN")
+                    1 -> openVpnProvider("com.nordvpn.android", "NordVPN")
+                    2 -> showSpreadsheet()
+                }
+            }
+            .setNegativeButton("CLOSE", null)
+            .show()
+    }
+
+    private fun openVpnProvider(packageName: String, providerName: String) {
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+        if (launchIntent != null) {
+            try {
+                startActivity(launchIntent)
+            } catch (_: Exception) {
+                showVpnInstallPrompt(providerName, packageName)
+            }
+        } else {
+            showVpnInstallPrompt(providerName, packageName)
+        }
+    }
+
+    private fun showVpnInstallPrompt(providerName: String, packageName: String) {
+        AlertDialog.Builder(this)
+            .setTitle("$providerName is not installed")
+            .setMessage("Install $providerName to use it. Goru Browser can open the provider app, but the VPN connection must be started and approved in that app.")
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("OPEN PLAY STORE") { _, _ ->
+                val market = android.content.Intent(
+                    android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse("market://details?id=$packageName")
+                )
+                try {
+                    startActivity(market)
+                } catch (_: Exception) {
+                    startActivity(android.content.Intent(
+                        android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://play.google.com/store/apps/details?id=$packageName")
+                    ))
+                }
+            }
+            .show()
     }
 
     private fun showSpreadsheet() {
