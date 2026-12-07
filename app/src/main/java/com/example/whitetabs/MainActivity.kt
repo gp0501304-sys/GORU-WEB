@@ -273,7 +273,7 @@ class MainActivity : Activity() {
         w.settings.javaScriptCanOpenWindowsAutomatically = false
         w.settings.setSupportMultipleWindows(false)
         w.setBackgroundColor(Color.WHITE)
-        w.addJavascriptInterface(TaskBridge(tab.id), "GoruTaskBridge")
+        w.addJavascriptInterface(ClickBridge(tab.id), "GoruClickBridge")
         w.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 if (tab.id == activeId) {
@@ -620,7 +620,7 @@ class MainActivity : Activity() {
     }
 
 
-    private inner class TaskBridge(private val tabId: Int) {
+    private inner class ClickBridge(private val tabId: Int) {
         @JavascriptInterface
         fun record(kind: String, selector: String, value: String) {
             if (!recordingTabs.contains(tabId)) return
@@ -671,7 +671,7 @@ class MainActivity : Activity() {
                 if(!el) return;
                 var text=String(el.innerText||el.getAttribute('aria-label')||el.value||'').trim().replace(/\\s+/g,' ').slice(0,120);
                 var point=[Math.round(e.clientX),Math.round(e.clientY),Math.round(window.scrollX),Math.round(window.scrollY)].join(',');
-                window.GoruTaskBridge.record('click',point,text);
+                window.GoruClickBridge.record('click',point,text);
               },true);
             })();
         """.trimIndent()
@@ -719,7 +719,7 @@ class MainActivity : Activity() {
         } else button("● START CLICK RECORDING", true) {
             recordingActions[tab.id] = mutableListOf()
             recordingTabs.add(tab.id)
-            installTaskRecorder(tab.id)
+            installClickRecorder(tab.id)
             Toast.makeText(this, "Recording clicks in TAB " + (tabs.indexOf(tab) + 1) + ". Close this panel and tap the webpage; text and passwords are not recorded.", Toast.LENGTH_LONG).show()
             // Close the manager so the webpage can be used while recording.
             dialog.dismiss()
