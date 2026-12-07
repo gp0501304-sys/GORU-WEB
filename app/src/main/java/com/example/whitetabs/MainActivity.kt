@@ -36,6 +36,7 @@ class MainActivity : Activity() {
     private val recordingActions = mutableMapOf<Int, MutableList<TaskAction>>()
     private val runningTasks = mutableMapOf<Int, SavedTask>()
     private val runningIndexes = mutableMapOf<Int, Int>()
+    private val taskCallbacks = mutableMapOf<Int, Runnable>()
     private data class JsScript(val name: String, val code: String, val enabled: Boolean = true)
 
     private data class BrowserTab(
@@ -281,7 +282,7 @@ class MainActivity : Activity() {
             }
             override fun onPageFinished(view: WebView?, url: String?) {
                 if (recordingTabs.contains(tab.id)) installTaskRecorder(tab.id)
-                if (runningTasks.containsKey(tab.id)) taskHandler.postDelayed({ runTaskStep(tab.id) }, 900)
+                if (runningTasks.containsKey(tab.id)) scheduleTaskStep(tab.id, 900)
                 if (url != null) tab.url = url
                 tab.title = view?.title?.takeIf { it.isNotBlank() } ?: hostName(url)
                 if (tab.id == activeId) {
@@ -716,36 +717,33 @@ class MainActivity : Activity() {
         }
         render()
         outer.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, dp(210)))
-        val record = button("● START RECORDING", true) {
+        val dialog = AlertDialog.Builder(this).setTitle("Goru Task Manager").setView(outer).setNegativeButton("CLOSE", null).create()
+        val record = if (recordingTabs.contains(tab.id)) button("STOP & SAVE RECORDING", true) {
+            val name = EditText(this).apply { hint = "Task name"; setSingleLine(true) }
+            AlertDialog.Builder(this).setTitle("Save recorded task").setView(name)
+                .setNegativeButton("DISCARD") { _, _ -> recordingTabs.remove(tab.id); recordingActions.remove(tab.id) }
+                .setPositiveButton("SAVE") { _, _ ->
+                    recordingTabs.remove(tab.id)
+                    val actions = recordingActions.remove(tab.id)?.toList().orEmpty()
+                    if (actions.isNotEmpty()) {
+                        val tasks = savedTasks(tab.id)
+                        tasks.add(SavedTask(System.currentTimeMillis(), name.text.toString().ifBlank { "Task " + (tasks.size + 1) }, actions))
+                        saveTasks(tab.id, tasks)
+                        Toast.makeText(this, "Saved " + actions.size + " task steps", Toast.LENGTH_SHORT).show()
+                    } else Toast.makeText(this, "No supported actions recorded", Toast.LENGTH_SHORT).show()
+                }.show()
+        } else button("● START RECORDING", true) {
             recordingActions[tab.id] = mutableListOf()
             recordingTabs.add(tab.id)
             installTaskRecorder(tab.id)
-            Toast.makeText(this, "Recording in TAB " + (tabs.indexOf(tab) + 1) + ". Passwords and typed text are not recorded.", Toast.LENGTH_LONG).show()
-            showRecordingControls(tab.id)
+            Toast.makeText(this, "Recording in TAB " + (tabs.indexOf(tab) + 1) + ". Close this panel and perform actions; typed text and passwords are not recorded.", Toast.LENGTH_LONG).show()
+            // Close the manager so the webpage can be used while recording.
+            dialog.dismiss()
         }
         outer.addView(record, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(6) })
         val stop = button("STOP RUNNING TASK", false) { stopTask(tab.id) }
         outer.addView(stop, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(5) })
-        AlertDialog.Builder(this).setTitle("Goru Task Manager").setView(outer).setNegativeButton("CLOSE", null).show()
-    }
-
-    private fun showRecordingControls(tabId: Int) {
-        val name = EditText(this).apply { hint = "Task name, e.g. Instagram login steps"; setSingleLine(true) }
-        AlertDialog.Builder(this).setTitle("Recording in TAB " + (tabs.indexOfFirst { it.id == tabId } + 1))
-            .setMessage("Perform the webpage actions, then tap SAVE TASK. Passwords, typed text and verification codes are never recorded.")
-            .setView(name)
-            .setNegativeButton("CANCEL") { _, _ -> recordingTabs.remove(tabId); recordingActions.remove(tabId) }
-            .setPositiveButton("SAVE TASK") { _, _ ->
-                recordingTabs.remove(tabId)
-                val actions = recordingActions.remove(tabId)?.toList().orEmpty()
-                if (actions.isEmpty()) Toast.makeText(this, "No supported clicks or dropdown selections were recorded", Toast.LENGTH_LONG).show()
-                else {
-                    val tasks = savedTasks(tabId)
-                    tasks.add(SavedTask(System.currentTimeMillis(), name.text.toString().ifBlank { "Task " + (tasks.size + 1) }, actions))
-                    saveTasks(tabId, tasks)
-                    Toast.makeText(this, "Task saved with " + actions.size + " steps", Toast.LENGTH_SHORT).show()
-                }
-            }.show()
+        dialog.show()
     }
 
     private fun replayTask(tabId: Int, task: SavedTask) {
@@ -757,6 +755,7 @@ class MainActivity : Activity() {
     }
 
     private fun runTaskStep(tabId: Int) {
+        taskCallbacks.remove(tabId)
         val task = runningTasks[tabId] ?: return
         val index = runningIndexes[tabId] ?: 0
         if (index >= task.actions.size) {
@@ -781,15 +780,22 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Task stopped: a recorded webpage element was not found. Review the page and record again.", Toast.LENGTH_LONG).show()
             } else {
                 runningIndexes[tabId] = index + 1
-                taskHandler.postDelayed({ runTaskStep(tabId) }, 1200)
+                scheduleTaskStep(tabId, 1200)
             }
         }
+    }
+
+    private fun scheduleTaskStep(tabId: Int, delay: Long) {
+        taskCallbacks.remove(tabId)?.let { taskHandler.removeCallbacks(it) }
+        val callback = Runnable { runTaskStep(tabId) }
+        taskCallbacks[tabId] = callback
+        taskHandler.postDelayed(callback, delay)
     }
 
     private fun stopTask(tabId: Int) {
         runningTasks.remove(tabId)
         runningIndexes.remove(tabId)
-        taskHandler.removeCallbacksAndMessages(null)
+        taskCallbacks.remove(tabId)?.let { taskHandler.removeCallbacks(it) }
         Toast.makeText(this, "Task stopped for this tab", Toast.LENGTH_SHORT).show()
     }
 
