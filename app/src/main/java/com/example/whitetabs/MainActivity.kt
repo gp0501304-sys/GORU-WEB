@@ -35,6 +35,7 @@ class MainActivity : Activity() {
 
     private val tabs = mutableListOf<BrowserTab>()
     private var activeId = -1
+    private var clearingAll = false
     private var nextId = 1
     private lateinit var tabStrip: LinearLayout
     private lateinit var webHost: FrameLayout
@@ -122,7 +123,7 @@ class MainActivity : Activity() {
                 if (action == EditorInfo.IME_ACTION_GO || event?.keyCode == KeyEvent.KEYCODE_ENTER) { navigate(); true } else false
             }
         }
-        addressRow.addView(address, LinearLayout.LayoutParams(0, dp(46).toInt(), 0.5f))
+        addressRow.addView(address, LinearLayout.LayoutParams((resources.displayMetrics.widthPixels / 2) - dp(82), dp(46).toInt()))
         addressRow.addView(button("GO", true) { navigate() }, LinearLayout.LayoutParams(dp(54).toInt(), dp(44).toInt()).apply { leftMargin = dp(8).toInt() })
         root.addView(addressRow)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -322,6 +323,7 @@ class MainActivity : Activity() {
     }
 
     private fun clearTab(id: Int) {
+        if (clearingAll) return
         val t = tabs.firstOrNull { it.id == id } ?: return
         AlertDialog.Builder(this)
             .setTitle("Clear TAB " + (tabs.indexOf(t) + 1) + " data?")
@@ -357,17 +359,19 @@ class MainActivity : Activity() {
     }
 
     private fun confirmClearAll() {
+        if (clearingAll) return
         AlertDialog.Builder(this)
             .setTitle("Clear all app data?")
             .setMessage("Clear cookies, cache and website data in all 10 tabs. All 10 tabs and their separate profiles will remain.")
             .setNegativeButton("CANCEL", null)
-            .setPositiveButton("CLEAR ALL DATA") { _, _ -> clearAllProfiles(0) }
+            .setPositiveButton("CLEAR ALL DATA") { _, _ -> clearingAll = true; clearAllProfiles(0) }
             .show()
     }
 
     private fun clearAllProfiles(index: Int) {
         if (index >= tabs.size) {
             tabs.forEach { it.web?.loadUrl("https://www.instagram.com/") }
+            clearingAll = false
             Toast.makeText(this, "All 10 tabs cleared. Tabs were not removed.", Toast.LENGTH_LONG).show()
             return
         }
@@ -383,6 +387,7 @@ class MainActivity : Activity() {
                 clearAllProfiles(index + 1)
             }
         } catch (e: Exception) {
+            clearingAll = false
             Toast.makeText(this, "Could not clear TAB " + (index + 1) + ": " + (e.message ?: e.javaClass.simpleName), Toast.LENGTH_LONG).show()
         }
     }
