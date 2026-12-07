@@ -198,14 +198,14 @@ class MainActivity : Activity() {
         }
         webHost.addView(spreadsheetButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply { rightMargin = dp(16); bottomMargin = dp(18) })
         autoclickerButton = TextView(this).apply {
-            text = "◎"
+            text = "✦"
             textSize = 25f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(22, 145, 112)) }
             elevation = dp(8).toFloat()
-            contentDescription = "Open per-tab autoclicker"
+            contentDescription = "Open Goru Automation Studio"
             setOnClickListener { showAutoclickerManager() }
         }
         webHost.addView(autoclickerButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply { rightMargin = dp(16); bottomMargin = dp(82) })
@@ -528,7 +528,7 @@ class MainActivity : Activity() {
     // Each tab stores its own click points, interval, scroll direction and running state.
     private fun showAutoclickerManager() {
         val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
-        outer.addView(label("Choose which tabs should run their own autoclicker. Configure each tab separately.", 12, muted))
+        outer.addView(label("Choose tabs and configure browser-only automation: text/image detection, click points, scrolling and saved scenarios.", 12, muted))
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         tabs.forEachIndexed { index, tab ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(5), 0, dp(5)) }
@@ -547,7 +547,7 @@ class MainActivity : Activity() {
         }
         val scroll = ScrollView(this).apply { addView(list) }
         outer.addView(scroll, LinearLayout.LayoutParams(-1, dp(360)))
-        AlertDialog.Builder(this).setTitle("Goru Autoclicker • Per tab").setView(outer)
+        AlertDialog.Builder(this).setTitle("Goru Automation Studio • Per tab").setView(outer)
             .setNegativeButton("DONE", null).show()
     }
 
