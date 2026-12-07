@@ -41,7 +41,9 @@ class MainActivity : Activity() {
     private val tabs = mutableListOf<BrowserTab>()
     private var activeId = -1
     private var clearingAll = false
-    private var nextId = 1
+    private var nextId = 11
+    private val defaultTabs = 10
+    private val maxTabs = 20
     private lateinit var tabStrip: LinearLayout
     private lateinit var webHost: FrameLayout
     private lateinit var address: EditText
@@ -68,7 +70,7 @@ class MainActivity : Activity() {
         buildUi()
         val p = getSharedPreferences("browser", MODE_PRIVATE)
         // Always create ten fixed slots, each with its own persistent profile.
-        for (id in 1..10) {
+        for (id in 1..defaultTabs) {
             val profile = "whitetabs_profile_" + id
             val tab = BrowserTab(
                 id, profile,
@@ -79,7 +81,8 @@ class MainActivity : Activity() {
             tabs.add(tab)
             createWeb(tab)
         }
-        activeId = p.getInt("active", 1).coerceIn(1, 10)
+        nextId = (tabs.maxOfOrNull { it.id } ?: 0) + 1
+        activeId = p.getInt("active", 1).coerceIn(1, maxTabs)
         showActive()
         renderTabs()
     }
@@ -294,7 +297,7 @@ class MainActivity : Activity() {
     private fun renderTabs() {
         if (!::tabStrip.isInitialized) return
         tabStrip.removeAllViews()
-        countLabel.text = tabs.size.toString() + " / 10 TABS"
+        countLabel.text = tabs.size.toString() + " / " + maxTabs + " TABS"
         tabs.forEachIndexed { index, tab ->
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -386,7 +389,7 @@ class MainActivity : Activity() {
         if (clearingAll) return
         AlertDialog.Builder(this)
             .setTitle("Clear all app data?")
-            .setMessage("Clear cookies, cache and website data in all 10 tabs. All 10 tabs and their separate profiles will remain.")
+            .setMessage("Clear cookies, cache and website data in all " + tabs.size + " open tabs. All tabs and their separate profiles will remain.")
             .setNegativeButton("CANCEL", null)
             .setPositiveButton("CLEAR ALL DATA") { _, _ -> clearingAll = true; clearAllProfiles(0) }
             .show()
@@ -396,7 +399,7 @@ class MainActivity : Activity() {
         if (index >= tabs.size) {
             tabs.forEach { it.web?.loadUrl("https://www.instagram.com/") }
             clearingAll = false
-            Toast.makeText(this, "All 10 tabs cleared. Tabs were not removed.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "All " + tabs.size + " tabs cleared. Tabs were not removed.", Toast.LENGTH_LONG).show()
             return
         }
         val tab = tabs[index]
