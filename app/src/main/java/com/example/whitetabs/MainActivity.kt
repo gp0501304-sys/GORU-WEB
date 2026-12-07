@@ -278,7 +278,7 @@ class MainActivity : Activity() {
                     address.setText(tab.url)
                 }
                 // Restore this tab's independent autoclicker after each navigation.
-                if (getSharedPreferences("browser", MODE_PRIVATE).getBoolean("auto_enabled_" + tab.id, false)) {
+                if (getSharedPreferences("browser", MODE_PRIVATE).getBoolean("auto_enabled_" + tab.id, false) && !getSharedPreferences("browser", MODE_PRIVATE).getBoolean("auto_paused_" + tab.id, false)) {
                     startTabAutoclicker(tab.id)
                 }
                 // Run each enabled saved script independently after page load.
@@ -553,6 +553,7 @@ class MainActivity : Activity() {
 
     private fun showAutoclickerConfig(tabId: Int) {
         val tab = tabs.firstOrNull { it.id == tabId } ?: return
+        activate(tabId)
         val prefs = getSharedPreferences("browser", MODE_PRIVATE)
         val interval = EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
@@ -578,6 +579,11 @@ class MainActivity : Activity() {
         box.addView(label("Scroll amount per tick (pixels)", 12, ink, true))
         box.addView(amount)
         box.addView(info)
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; }
+        controls.addView(button("START", true) { startTabAutoclicker(tabId); Toast.makeText(this, "Autoclicker started for this tab", Toast.LENGTH_SHORT).show() }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
+        controls.addView(button("PAUSE", false) { pauseTabAutoclicker(tabId); Toast.makeText(this, "Autoclicker paused", Toast.LENGTH_SHORT).show() }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
+        controls.addView(button("STOP", false) { stopTabAutoclicker(tabId); Toast.makeText(this, "Autoclicker stopped", Toast.LENGTH_SHORT).show() }, LinearLayout.LayoutParams(0, dp(40), 1f))
+        box.addView(controls, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
         val dialog = AlertDialog.Builder(this).setTitle("TAB " + (tabs.indexOf(tab) + 1) + " • Settings")
             .setView(box).setNegativeButton("CLOSE", null).setNeutralButton("PICK POINTS", null)
             .setPositiveButton("SAVE & START", null).create()
@@ -607,7 +613,7 @@ class MainActivity : Activity() {
                 prefs.edit().putInt("auto_interval_" + tabId, ms.toInt())
                     .putInt("auto_direction_" + tabId, direction.selectedItemPosition)
                     .putInt("auto_scroll_amount_" + tabId, px)
-                    .putBoolean("auto_enabled_" + tabId, true).apply()
+                    .putBoolean("auto_enabled_" + tabId, true).putBoolean("auto_paused_" + tabId, false).apply()
                 startTabAutoclicker(tabId)
                 dialog.dismiss()
             }
@@ -619,6 +625,7 @@ class MainActivity : Activity() {
         val tab = tabs.firstOrNull { it.id == tabId } ?: return
         val web = tab.web ?: return
         val prefs = getSharedPreferences("browser", MODE_PRIVATE)
+        prefs.edit().putBoolean("auto_enabled_" + tabId, true).putBoolean("auto_paused_" + tabId, false).apply()
         val points = prefs.getString("auto_points_" + tabId, "[]") ?: "[]"
         val interval = prefs.getInt("auto_interval_" + tabId, 1000).coerceIn(100, 60000)
         val direction = prefs.getInt("auto_direction_" + tabId, 0).coerceIn(0, 4)
@@ -641,7 +648,14 @@ class MainActivity : Activity() {
         web.evaluateJavascript(script, null)
     }
 
+    private fun pauseTabAutoclicker(tabId: Int) {
+        getSharedPreferences("browser", MODE_PRIVATE).edit().putBoolean("auto_paused_" + tabId, true).apply()
+        tabs.firstOrNull { it.id == tabId }?.web?.evaluateJavascript(
+            "if(window.__goruAutoTimer){clearInterval(window.__goruAutoTimer);window.__goruAutoTimer=null;}true;", null)
+    }
+
     private fun stopTabAutoclicker(tabId: Int) {
+        getSharedPreferences("browser", MODE_PRIVATE).edit().putBoolean("auto_enabled_" + tabId, false).putBoolean("auto_paused_" + tabId, false).apply()
         tabs.firstOrNull { it.id == tabId }?.web?.evaluateJavascript(
             "if(window.__goruAutoTimer){clearInterval(window.__goruAutoTimer);window.__goruAutoTimer=null;}true;", null)
     }
