@@ -683,7 +683,7 @@ class MainActivity : Activity() {
                 var el=e.target && e.target.closest ? e.target.closest('a,button,input[type=button],input[type=submit],[role=button],label,select') || e.target : e.target;
                 if(!el) return;
                 if(el.matches && (el.matches('input[type=password],input[autocomplete*=one-time-code],input[name*=otp i]'))) return;
-                window.GoruTaskBridge.record('click',sel(el),'');
+                window.GoruTaskBridge.record('click',sel(el),String(el.innerText||el.getAttribute('aria-label')||el.value||'').trim().replace(/\\s+/g,' ').slice(0,120));
               },true);
               document.addEventListener('change',function(e){
                 var el=e.target;
@@ -773,7 +773,7 @@ class MainActivity : Activity() {
         val js = if (action.kind == "select") {
             "(function(){try{var e=document.querySelector($selector);if(!e)return false;e.value=$value;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return true;}catch(x){return false;}})()"
         } else {
-            "(function(){try{var e=document.querySelector($selector);if(!e)return false;e.scrollIntoView({block:'center',inline:'center'});e.click();return true;}catch(x){return false;}})()"
+            "(function(){try{var e=null;try{e=document.querySelector($selector);}catch(ignore){}if(!e && $value){var wanted=String($value).trim().toLowerCase();var nodes=Array.from(document.querySelectorAll('button,a,[role=button],input[type=button],input[type=submit],label'));e=nodes.find(n=>String(n.innerText||n.getAttribute('aria-label')||n.value||'').trim().replace(/\\s+/g,' ').toLowerCase()===wanted)||nodes.find(n=>wanted.length>2&&String(n.innerText||n.getAttribute('aria-label')||n.value||'').trim().toLowerCase().includes(wanted));}if(!e)return false;e.scrollIntoView({block:'center',inline:'center'});e.click();return true;}catch(x){return false;}})()"
         }
         web.evaluateJavascript(js) { result ->
             if (!runningTasks.containsKey(tabId)) return@evaluateJavascript
