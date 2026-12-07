@@ -334,6 +334,7 @@ class MainActivity : Activity() {
     }
 
     private fun resetProfile(t: BrowserTab) {
+        if (clearingAll) return
         val web = t.web ?: return
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
             Toast.makeText(this, "Update Android System WebView or Chrome to enable complete data clearing.", Toast.LENGTH_LONG).show()
@@ -351,9 +352,11 @@ class MainActivity : Activity() {
                 t.url = "https://www.instagram.com/"
                 renderTabs()
                 saveTabs()
+                clearingAll = false
                 Toast.makeText(this, "TAB " + (tabs.indexOf(t) + 1) + ": cookies, cache and website data cleared", Toast.LENGTH_LONG).show()
             }
         } catch (e: Exception) {
+            clearingAll = false
             Toast.makeText(this, "Could not clear TAB " + (tabs.indexOf(t) + 1) + ": " + (e.message ?: e.javaClass.simpleName), Toast.LENGTH_LONG).show()
         }
     }
