@@ -579,6 +579,24 @@ class MainActivity : Activity() {
             setPadding(dp(9), dp(8), dp(9), dp(8))
             background = rounded(Color.WHITE, 8)
         }
+        val imageTargets = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 2
+            maxLines = 4
+            setText(prefs.getString("auto_image_targets_" + tabId, "") ?: "")
+            hint = "Image alt text / title / URL keyword (one per line)"
+            setPadding(dp(9), dp(8), dp(9), dp(8))
+            background = rounded(Color.WHITE, 8)
+        }
+        val conditionLogic = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("OR • any target", "AND • text and image required"))
+            setSelection(prefs.getInt("auto_condition_logic_" + tabId, 0).coerceIn(0, 1))
+        }
+        val actionDelay = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(prefs.getInt("auto_action_delay_" + tabId, 0).toString())
+            hint = "Delay before each click (ms)"
+        }
         val textMode = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
                 listOf("Exact match", "Partial match", "Exact or partial"))
@@ -599,10 +617,16 @@ class MainActivity : Activity() {
         box.addView(amount)
         box.addView(label("Multiple text targets (one per line)", 12, ink, true))
         box.addView(textTargets, LinearLayout.LayoutParams(-1, dp(100)))
+        box.addView(label("Image targets (alt/title/URL keywords)", 12, ink, true))
+        box.addView(imageTargets, LinearLayout.LayoutParams(-1, dp(82)))
+        box.addView(label("Detection condition", 12, ink, true))
+        box.addView(conditionLogic)
         box.addView(label("Text matching mode", 12, ink, true))
         box.addView(textMode)
-        box.addView(label("Text detection interval (ms)", 12, ink, true))
+        box.addView(label("Text/image detection interval (ms)", 12, ink, true))
         box.addView(detectInterval)
+        box.addView(label("Delay before click (ms)", 12, ink, true))
+        box.addView(actionDelay)
         box.addView(info)
         val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; }
         controls.addView(button("START", true) { startTabAutoclicker(tabId); Toast.makeText(this, "Autoclicker started for this tab", Toast.LENGTH_SHORT).show() }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
@@ -638,11 +662,16 @@ class MainActivity : Activity() {
                 val ms = interval.text.toString().toLongOrNull()?.coerceIn(100L, 60000L) ?: 1000L
                 val px = amount.text.toString().toIntOrNull()?.coerceIn(1, 2000) ?: 30
                 val detectMs = detectInterval.text.toString().toLongOrNull()?.coerceIn(100L, 60000L) ?: 1000L
+                val delayMs = actionDelay.text.toString().toLongOrNull()?.coerceIn(0L, 60000L) ?: 0L
                 val savedTargets = textTargets.text.toString().lines().map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString("\n")
+                val savedImages = imageTargets.text.toString().lines().map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString("\n")
                 prefs.edit().putInt("auto_interval_" + tabId, ms.toInt())
                     .putInt("auto_direction_" + tabId, direction.selectedItemPosition)
                     .putInt("auto_scroll_amount_" + tabId, px)
                     .putString("auto_text_targets_" + tabId, savedTargets)
+                    .putString("auto_image_targets_" + tabId, savedImages)
+                    .putInt("auto_condition_logic_" + tabId, conditionLogic.selectedItemPosition)
+                    .putInt("auto_action_delay_" + tabId, delayMs.toInt())
                     .putInt("auto_text_mode_" + tabId, textMode.selectedItemPosition)
                     .putInt("auto_text_detect_interval_" + tabId, detectMs.toInt())
                     .putBoolean("auto_enabled_" + tabId, true).putBoolean("auto_paused_" + tabId, false).apply()
