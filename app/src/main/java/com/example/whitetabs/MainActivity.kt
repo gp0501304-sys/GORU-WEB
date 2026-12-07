@@ -6,6 +6,9 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.webkit.JavascriptInterface
 import android.content.Context
 import android.view.Gravity
 import android.view.KeyEvent
@@ -26,6 +29,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : Activity() {
+    private data class TaskAction(val kind: String, val selector: String, val value: String = "")
+    private data class SavedTask(val id: Long, val name: String, val actions: List<TaskAction>)
+    private val taskHandler = Handler(Looper.getMainLooper())
+    private val recordingTabs = mutableSetOf<Int>()
+    private val recordingActions = mutableMapOf<Int, MutableList<TaskAction>>()
+    private val runningTasks = mutableMapOf<Int, SavedTask>()
+    private val runningIndexes = mutableMapOf<Int, Int>()
     private data class JsScript(val name: String, val code: String, val enabled: Boolean = true)
 
     private data class BrowserTab(
@@ -195,6 +205,18 @@ class MainActivity : Activity() {
             setOnClickListener { showSpreadsheet() }
         }
         webHost.addView(sheetButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply { rightMargin = dp(16); bottomMargin = dp(18) })
+        val taskButton = TextView(this).apply {
+            text = "▶"
+            textSize = 23f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(35, 145, 115)) }
+            elevation = dp(8).toFloat()
+            contentDescription = "Open per-tab task recorder"
+            setOnClickListener { showTaskManager() }
+        }
+        webHost.addView(taskButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply { rightMargin = dp(16); bottomMargin = dp(82) })
 
         setContentView(root)
     }
@@ -249,6 +271,7 @@ class MainActivity : Activity() {
         w.settings.javaScriptCanOpenWindowsAutomatically = false
         w.settings.setSupportMultipleWindows(false)
         w.setBackgroundColor(Color.WHITE)
+        w.addJavascriptInterface(TaskBridge(tab.id), "GoruTaskBridge")
         w.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 if (tab.id == activeId) {
@@ -257,6 +280,8 @@ class MainActivity : Activity() {
                 }
             }
             override fun onPageFinished(view: WebView?, url: String?) {
+                if (recordingTabs.contains(tab.id)) installTaskRecorder(tab.id)
+                if (runningTasks.containsKey(tab.id)) taskHandler.postDelayed({ runTaskStep(tab.id) }, 900)
                 if (url != null) tab.url = url
                 tab.title = view?.title?.takeIf { it.isNotBlank() } ?: hostName(url)
                 if (tab.id == activeId) {
@@ -590,6 +615,182 @@ class MainActivity : Activity() {
         outer.addView(actions, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(6) })
         AlertDialog.Builder(this).setTitle("Goru Spreadsheet").setView(outer)
             .setNegativeButton("DONE", null).show()
+    }
+
+
+    private inner class TaskBridge(private val tabId: Int) {
+        @JavascriptInterface
+        fun record(kind: String, selector: String, value: String) {
+            if (!recordingTabs.contains(tabId)) return
+            if (selector.length > 1500 || value.length > 500) return
+            if (kind != "click" && kind != "select") return
+            runOnUiThread {
+                if (recordingTabs.contains(tabId)) {
+                    val list = recordingActions.getOrPut(tabId) { mutableListOf() }
+                    if (list.size < 300) list.add(TaskAction(kind, selector, value))
+                }
+            }
+        }
+    }
+
+    private fun savedTasks(tabId: Int): MutableList<SavedTask> {
+        val raw = getSharedPreferences("browser", MODE_PRIVATE).getString("tasks_" + tabId, null) ?: return mutableListOf()
+        return try {
+            val arr = JSONArray(raw)
+            MutableList(arr.length()) { i ->
+                val obj = arr.getJSONObject(i)
+                val acts = obj.optJSONArray("actions") ?: JSONArray()
+                val parsed = MutableList(acts.length()) { j ->
+                    val a = acts.getJSONObject(j)
+                    TaskAction(a.optString("kind"), a.optString("selector"), a.optString("value"))
+                }
+                SavedTask(obj.optLong("id", i.toLong()), obj.optString("name", "Task " + (i + 1)), parsed)
+            }
+        } catch (_: Exception) { mutableListOf() }
+    }
+
+    private fun saveTasks(tabId: Int, tasks: List<SavedTask>) {
+        val arr = JSONArray()
+        tasks.forEach { task ->
+            val acts = JSONArray()
+            task.actions.forEach { a -> acts.put(JSONObject().put("kind", a.kind).put("selector", a.selector).put("value", a.value)) }
+            arr.put(JSONObject().put("id", task.id).put("name", task.name).put("actions", acts))
+        }
+        getSharedPreferences("browser", MODE_PRIVATE).edit().putString("tasks_" + tabId, arr.toString()).apply()
+    }
+
+    private fun installTaskRecorder(tabId: Int) {
+        val js = """
+            (function(){
+              if(window.__goruTaskRecorder) return;
+              window.__goruTaskRecorder=true;
+              function sel(el){
+                if(!el || el===document.body) return 'body';
+                if(el.id) return '#'+CSS.escape(el.id);
+                var parts=[], n=el;
+                while(n && n.nodeType===1 && n!==document.body && parts.length<6){
+                  var p=n.tagName.toLowerCase();
+                  if(n.getAttribute('name')) p+='[name="'+CSS.escape(n.getAttribute('name'))+'"]';
+                  else if(n.getAttribute('aria-label')) p+='[aria-label="'+CSS.escape(n.getAttribute('aria-label'))+'"]';
+                  else if(n.parentElement){var same=Array.from(n.parentElement.children).filter(x=>x.tagName===n.tagName); if(same.length>1)p+=':nth-of-type('+(same.indexOf(n)+1)+')';}
+                  parts.unshift(p); n=n.parentElement;
+                }
+                return parts.join(' > ');
+              }
+              document.addEventListener('click',function(e){
+                var el=e.target && e.target.closest ? e.target.closest('a,button,input[type=button],input[type=submit],[role=button],label,select') || e.target : e.target;
+                if(!el) return;
+                if(el.matches && (el.matches('input[type=password],input[autocomplete*=one-time-code],input[name*=otp i]'))) return;
+                window.GoruTaskBridge.record('click',sel(el),'');
+              },true);
+              document.addEventListener('change',function(e){
+                var el=e.target;
+                if(!el || el.tagName!=='SELECT') return;
+                window.GoruTaskBridge.record('select',sel(el),String(el.value||'').slice(0,500));
+              },true);
+            })();
+        """.trimIndent()
+        tabs.firstOrNull { it.id == tabId }?.web?.evaluateJavascript(js, null)
+    }
+
+    private fun showTaskManager() {
+        val tab = tabs.firstOrNull { it.id == activeId } ?: return
+        val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
+        val status = label("TAB " + (tabs.indexOf(tab) + 1) + " • Saved tasks stay separate for each tab", 12, muted, true)
+        outer.addView(status, LinearLayout.LayoutParams(-1, dp(38)))
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun render() {
+            list.removeAllViews()
+            val tasks = savedTasks(tab.id)
+            if (tasks.isEmpty()) list.addView(label("No saved tasks in this tab yet.", 13, muted))
+            tasks.forEach { task ->
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(5), dp(5), dp(5), dp(5)); background = rounded(pale, 9) }
+                row.addView(label(task.name + " • " + task.actions.size + " steps", 12, ink, true), LinearLayout.LayoutParams(0, dp(40), 1f))
+                row.addView(button("RUN", true) { replayTask(tab.id, task) }, LinearLayout.LayoutParams(dp(54), dp(36)))
+                row.addView(button("×", false) {
+                    val updated = savedTasks(tab.id).filterNot { it.id == task.id }
+                    saveTasks(tab.id, updated); render()
+                }, LinearLayout.LayoutParams(dp(38), dp(36)))
+                list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
+            }
+        }
+        render()
+        outer.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, dp(210)))
+        val record = button("● START RECORDING", true) {
+            recordingActions[tab.id] = mutableListOf()
+            recordingTabs.add(tab.id)
+            installTaskRecorder(tab.id)
+            Toast.makeText(this, "Recording in TAB " + (tabs.indexOf(tab) + 1) + ". Passwords and typed text are not recorded.", Toast.LENGTH_LONG).show()
+            showRecordingControls(tab.id)
+        }
+        outer.addView(record, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(6) })
+        val stop = button("STOP RUNNING TASK", false) { stopTask(tab.id) }
+        outer.addView(stop, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(5) })
+        AlertDialog.Builder(this).setTitle("Goru Task Manager").setView(outer).setNegativeButton("CLOSE", null).show()
+    }
+
+    private fun showRecordingControls(tabId: Int) {
+        val name = EditText(this).apply { hint = "Task name, e.g. Instagram login steps"; setSingleLine(true) }
+        AlertDialog.Builder(this).setTitle("Recording in TAB " + (tabs.indexOfFirst { it.id == tabId } + 1))
+            .setMessage("Perform the webpage actions, then tap SAVE TASK. Passwords, typed text and verification codes are never recorded.")
+            .setView(name)
+            .setNegativeButton("CANCEL") { _, _ -> recordingTabs.remove(tabId); recordingActions.remove(tabId) }
+            .setPositiveButton("SAVE TASK") { _, _ ->
+                recordingTabs.remove(tabId)
+                val actions = recordingActions.remove(tabId)?.toList().orEmpty()
+                if (actions.isEmpty()) Toast.makeText(this, "No supported clicks or dropdown selections were recorded", Toast.LENGTH_LONG).show()
+                else {
+                    val tasks = savedTasks(tabId)
+                    tasks.add(SavedTask(System.currentTimeMillis(), name.text.toString().ifBlank { "Task " + (tasks.size + 1) }, actions))
+                    saveTasks(tabId, tasks)
+                    Toast.makeText(this, "Task saved with " + actions.size + " steps", Toast.LENGTH_SHORT).show()
+                }
+            }.show()
+    }
+
+    private fun replayTask(tabId: Int, task: SavedTask) {
+        if (task.actions.isEmpty()) { Toast.makeText(this, "This task has no actions", Toast.LENGTH_SHORT).show(); return }
+        runningTasks[tabId] = task
+        runningIndexes[tabId] = 0
+        Toast.makeText(this, "Running " + task.name + " in TAB " + (tabs.indexOfFirst { it.id == tabId } + 1), Toast.LENGTH_SHORT).show()
+        runTaskStep(tabId)
+    }
+
+    private fun runTaskStep(tabId: Int) {
+        val task = runningTasks[tabId] ?: return
+        val index = runningIndexes[tabId] ?: 0
+        if (index >= task.actions.size) {
+            runningTasks.remove(tabId); runningIndexes.remove(tabId)
+            Toast.makeText(this, "Task finished: " + task.name, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val action = task.actions[index]
+        val web = tabs.firstOrNull { it.id == tabId }?.web
+        if (web == null) { stopTask(tabId); return }
+        val selector = JSONObject.quote(action.selector)
+        val value = JSONObject.quote(action.value)
+        val js = if (action.kind == "select") {
+            "(function(){var e=document.querySelector($selector);if(!e)return false;e.value=$value;e.dispatchEvent(new Event('change',{bubbles:true}));return true;})()"
+        } else {
+            "(function(){var e=document.querySelector($selector);if(!e)return false;e.click();return true;})()"
+        }
+        web.evaluateJavascript(js) { result ->
+            if (!runningTasks.containsKey(tabId)) return@evaluateJavascript
+            if (result != "true") {
+                stopTask(tabId)
+                Toast.makeText(this, "Task stopped: a recorded webpage element was not found. Review the page and record again.", Toast.LENGTH_LONG).show()
+            } else {
+                runningIndexes[tabId] = index + 1
+                taskHandler.postDelayed({ runTaskStep(tabId) }, 1200)
+            }
+        }
+    }
+
+    private fun stopTask(tabId: Int) {
+        runningTasks.remove(tabId)
+        runningIndexes.remove(tabId)
+        taskHandler.removeCallbacksAndMessages(null)
+        Toast.makeText(this, "Task stopped for this tab", Toast.LENGTH_SHORT).show()
     }
 
     private fun navigate() {
