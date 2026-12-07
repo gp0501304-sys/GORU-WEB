@@ -695,6 +695,10 @@ class MainActivity : Activity() {
         val targets = (prefs.getString("auto_text_targets_" + tabId, "") ?: "")
             .lines().map { it.trim() }.filter { it.isNotBlank() }.distinct()
         val mode = prefs.getInt("auto_text_mode_" + tabId, 2).coerceIn(0, 2)
+        val imageTargets = (prefs.getString("auto_image_targets_" + tabId, "") ?: "").lines().map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val conditionLogic = prefs.getInt("auto_condition_logic_" + tabId, 0).coerceIn(0, 1)
+        val actionDelay = prefs.getInt("auto_action_delay_" + tabId, 0).coerceIn(0, 60000)
+        val jsImages = JSONArray(imageTargets).toString()
         val jsPoints = try { JSONArray(points).toString() } catch (_: Exception) { "[]" }
         val jsTargets = JSONArray().apply { targets.forEach { put(JSONObject().put("text", it).put("mode", mode)) } }.toString()
         val dx = if (direction == 3) -amount else if (direction == 4) amount else 0
@@ -705,6 +709,7 @@ class MainActivity : Activity() {
               if(window.__goruTextDetectTimer)clearInterval(window.__goruTextDetectTimer);
               try{window.__goruAutoPoints=JSON.parse(localStorage.getItem('__goru_auto_points_tab_${tabId}')||'null')||$jsPoints;}catch(e){window.__goruAutoPoints=$jsPoints;}window.__goruAutoIndex=0;
               window.__goruTextTargets=$jsTargets;window.__goruTextMatches=[];window.__goruTextIndex=0;
+              window.__goruImageTargets=$jsImages;window.__goruImageMatches=[];window.__goruImageIndex=0;
               function detectText(){
                 var targets=window.__goruTextTargets||[];
                 var selectors='a,button,input[type=button],input[type=submit],input[type=reset],[role=button],[onclick],label,[tabindex]';
@@ -724,9 +729,22 @@ class MainActivity : Activity() {
                 });
                 window.__goruTextMatches=matches;
               }
-              if((window.__goruTextTargets||[]).length){
-                detectText();
-                window.__goruTextDetectTimer=setInterval(detectText,$detectInterval);
+              function detectImages(){
+                var wanted=window.__goruImageTargets||[], matches=[];
+                Array.from(document.querySelectorAll('img')).forEach(function(img){
+                  var r=img.getBoundingClientRect(), st=getComputedStyle(img);
+                  if(!img.isConnected||r.width===0||r.height===0||st.display==='none'||st.visibility==='hidden')return;
+                  var hay=[img.alt,img.title,img.currentSrc,img.src].join(' ').toLocaleLowerCase();
+                  if(wanted.some(function(term){return hay.indexOf(String(term).toLocaleLowerCase())>=0;})){
+                    var target=img.closest('a,button,[role=button],[onclick]')||img;
+                    if(matches.indexOf(target)<0)matches.push(target);
+                  }
+                });
+                window.__goruImageMatches=matches;
+              }
+              if((window.__goruTextTargets||[]).length || (window.__goruImageTargets||[]).length){
+                detectText();detectImages();
+                window.__goruTextDetectTimer=setInterval(function(){detectText();detectImages();},$detectInterval);
               }
               window.__goruAutoTimer=setInterval(function(){
                 var p=window.__goruAutoPoints||[];
@@ -736,10 +754,13 @@ class MainActivity : Activity() {
                   var y=Math.max(0,Math.min(innerHeight-1,q[1]*innerHeight));
                   var el=document.elementFromPoint(x,y);if(el)el.click();
                 }
-                var found=window.__goruTextMatches||[];
-                if(found.length){
-                  var target=found[window.__goruTextIndex++%found.length];
-                  if(target&&target.isConnected)target.click();
+                var found=window.__goruTextMatches||[], images=window.__goruImageMatches||[];
+                var hasText=(window.__goruTextTargets||[]).length>0, hasImage=(window.__goruImageTargets||[]).length>0;
+                var conditionOk=$conditionLogic===0 ? (found.length>0||images.length>0) :
+                  ((!hasText||found.length>0)&&(!hasImage||images.length>0)&&(hasText||hasImage));
+                if(conditionOk){
+                  if(found.length){var target=found[window.__goruTextIndex++%found.length];if(target&&target.isConnected)setTimeout(function(){if(target.isConnected)target.click();},$actionDelay);}
+                  if(images.length){var image=images[window.__goruImageIndex++%images.length];if(image&&image.isConnected)setTimeout(function(){if(image.isConnected)image.click();},$actionDelay);}
                 }
                 if($dx!==0||$dy!==0)window.scrollBy($dx,$dy);
               },$interval);
