@@ -183,6 +183,18 @@ class MainActivity : Activity() {
 
         webHost = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
         root.addView(webHost, LinearLayout.LayoutParams(-1, 0, 1f))
+        val sheetButton = TextView(this).apply {
+            text = "▦"
+            textSize = 25f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(accent) }
+            elevation = dp(8).toFloat()
+            contentDescription = "Open floating spreadsheet"
+            setOnClickListener { showSpreadsheet() }
+        }
+        webHost.addView(sheetButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply { rightMargin = dp(16); bottomMargin = dp(18) })
 
         setContentView(root)
     }
@@ -492,6 +504,94 @@ class MainActivity : Activity() {
         }
         dialog.show()
     }
+    private fun spreadsheetData(): JSONArray {
+        val raw = getSharedPreferences("browser", MODE_PRIVATE).getString("floating_sheet_v1", null)
+        return try { if (raw.isNullOrBlank()) JSONArray() else JSONArray(raw) }
+        catch (_: Exception) { JSONArray() }
+    }
+
+    private fun saveSpreadsheet(data: JSONArray) {
+        getSharedPreferences("browser", MODE_PRIVATE).edit()
+            .putString("floating_sheet_v1", data.toString()).apply()
+    }
+
+    private fun showSpreadsheet() {
+        val data = spreadsheetData()
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        outer.addView(label("4 COLUMNS • Tap to copy • Long-press to edit", 11, muted, true),
+            LinearLayout.LayoutParams(-1, dp(34)))
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        lateinit var scroll: ScrollView
+        fun renderRows() {
+            grid.removeAllViews()
+            for (rowIndex in 0 until data.length()) {
+                val rowData = data.optJSONArray(rowIndex) ?: JSONArray()
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                for (column in 0 until 4) {
+                    val value = rowData.optString(column, "")
+                    val cell = TextView(this).apply {
+                        text = if (value.isBlank()) " " else value
+                        textSize = 12f
+                        setTextColor(ink)
+                        gravity = Gravity.CENTER_VERTICAL
+                        maxLines = 3
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        setPadding(dp(6), dp(7), dp(6), dp(7))
+                        background = GradientDrawable().apply {
+                            setColor(if (rowIndex % 2 == 0) Color.WHITE else pale)
+                            setStroke(dp(1), Color.rgb(218, 223, 235))
+                        }
+                        setOnClickListener {
+                            if (value.isBlank()) Toast.makeText(this@MainActivity, "Empty cell", Toast.LENGTH_SHORT).show()
+                            else {
+                                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Spreadsheet cell", value))
+                                Toast.makeText(this@MainActivity, "Cell copied", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        setOnLongClickListener {
+                            val editor = EditText(this@MainActivity).apply {
+                                setText(value)
+                                setSelection(text.length)
+                                hint = "Enter cell value"
+                            }
+                            AlertDialog.Builder(this@MainActivity)
+                                .setTitle("Row " + (rowIndex + 1) + " • Column " + "ABCD"[column])
+                                .setView(editor)
+                                .setNegativeButton("CANCEL", null)
+                                .setPositiveButton("SAVE") { _, _ ->
+                                    while (rowData.length() <= column) rowData.put("")
+                                    rowData.put(column, editor.text.toString())
+                                    data.put(rowIndex, rowData)
+                                    saveSpreadsheet(data)
+                                    renderRows()
+                                }.show()
+                            true
+                        }
+                    }
+                    row.addView(cell, LinearLayout.LayoutParams(0, dp(52), 1f))
+                }
+                grid.addView(row, LinearLayout.LayoutParams(-1, -2))
+            }
+        }
+        renderRows()
+        scroll = ScrollView(this).apply { addView(grid) }
+        outer.addView(scroll, LinearLayout.LayoutParams(-1, dp(360)).apply { topMargin = dp(4) })
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(button("+ ADD ROW", true) {
+            data.put(JSONArray().put("").put("").put("").put(""))
+            saveSpreadsheet(data)
+            renderRows()
+            scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        }, LinearLayout.LayoutParams(0, dp(42), 1f))
+        outer.addView(actions, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(6) })
+        AlertDialog.Builder(this).setTitle("Goru Spreadsheet").setView(outer)
+            .setNegativeButton("DONE", null).show()
+    }
+
     private fun navigate() {
         val raw = address.text.toString().trim()
         if (raw.isEmpty()) return
