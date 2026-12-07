@@ -61,21 +61,15 @@ class MainActivity : Activity() {
         }
         buildUi()
         val p = getSharedPreferences("browser", MODE_PRIVATE)
-        val n = p.getInt("count", 0).coerceIn(0, 10)
-        if (n == 0) addTab("https://www.google.com")
-        else {
-            for (i in 0 until n) {
-                val id = p.getInt("id_" + i, nextId)
-                nextId = maxOf(nextId, id + 1)
-                val profile = p.getString("profile_" + i, "whitetabs_" + id) ?: "whitetabs_" + id
-                val url = p.getString("url_" + i, "https://www.google.com") ?: "https://www.google.com"
-                val tab = BrowserTab(id, profile, url = url, jsEnabled = p.getBoolean("js_" + id, false))
-                tabs.add(tab)
-                createWeb(tab)
-            }
-            activeId = p.getInt("active", tabs.first().id).takeIf { wanted -> tabs.any { it.id == wanted } } ?: tabs.first().id
-            showActive()
+        // Always create ten fixed slots, each with its own persistent profile.
+        for (id in 1..10) {
+            val profile = "whitetabs_profile_" + id
+            val tab = BrowserTab(id, profile, url = "https://www.instagram.com/", jsEnabled = p.getBoolean("js_" + id, false))
+            tabs.add(tab)
+            createWeb(tab)
         }
+        activeId = p.getInt("active", 1).coerceIn(1, 10)
+        showActive()
         renderTabs()
     }
 
@@ -128,7 +122,7 @@ class MainActivity : Activity() {
                 if (action == EditorInfo.IME_ACTION_GO || event?.keyCode == KeyEvent.KEYCODE_ENTER) { navigate(); true } else false
             }
         }
-        addressRow.addView(address, LinearLayout.LayoutParams(0, dp(46).toInt(), 1f))
+        addressRow.addView(address, LinearLayout.LayoutParams(0, dp(46).toInt(), 0.5f))
         addressRow.addView(button("GO", true) { navigate() }, LinearLayout.LayoutParams(dp(54).toInt(), dp(44).toInt()).apply { leftMargin = dp(8).toInt() })
         root.addView(addressRow)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -144,7 +138,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(8), dp(14), dp(4))
         }
         tabHeading.addView(label("YOUR TABS", 11, muted, true), LinearLayout.LayoutParams(0, -2, 1f))
-        tabHeading.addView(button("+ NEW TAB", true) { addTab("https://www.google.com") }, LinearLayout.LayoutParams(dp(105).toInt(), dp(34).toInt()))
+        tabHeading.addView(button("+ NEW TAB", true) { addTab("https://www.instagram.com/") }, LinearLayout.LayoutParams(dp(105).toInt(), dp(34).toInt()))
         root.addView(tabHeading)
         val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         tabStrip = LinearLayout(this).apply {
@@ -168,6 +162,7 @@ class MainActivity : Activity() {
         controls.addView(button("↻", false) { currentWeb()?.reload() }, weight())
         controls.addView(button("JS CODE", true) { showJavaScriptEditor() }, LinearLayout.LayoutParams(0, dp(44).toInt(), 1.45f).apply { leftMargin = dp(3).toInt(); rightMargin = dp(3).toInt() })
         controls.addView(button("CLEAR", false) { clearTab(activeId) }, weight())
+        controls.addView(button("CLEAR ALL", true) { confirmClearAll() }, LinearLayout.LayoutParams(0, dp(44).toInt(), 1.35f).apply { leftMargin = dp(3).toInt(); rightMargin = dp(3).toInt() })
         root.addView(controls)
         setContentView(root)
     }
@@ -337,44 +332,58 @@ class MainActivity : Activity() {
     }
 
     private fun resetProfile(t: BrowserTab) {
-        val web = t.web
-        if (web == null) {
-            Toast.makeText(this, "This tab is not ready yet", Toast.LENGTH_SHORT).show()
-            return
-        }
+        val web = t.web ?: return
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
-            Toast.makeText(this, "Complete cookie and site-data clearing requires an updated Android System WebView. Please update Android System WebView or Chrome.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Update Android System WebView or Chrome to enable complete data clearing.", Toast.LENGTH_LONG).show()
             return
         }
-        val resume = web.url ?: t.url
         try {
-            // Capture only this tab's profile, then stop its page before clearing.
-            // Other tabs use different Profile objects and are not passed to this call.
-            val profile = WebViewCompat.getProfile(web)
+            // Clear data inside this WebView's own profile. Never delete the profile itself.
+            // The WebView stays attached and its profile remains available after clearing.
             web.stopLoading()
-            web.clearHistory()
-            web.clearFormData()
-            web.clearCache(true)
-            webHost.removeView(web)
-            web.destroy()
-            t.web = null
-
+            val profile = WebViewCompat.getProfile(web)
             androidx.webkit.WebStorageCompat.deleteBrowsingData(profile.webStorage) {
-                t.url = resume
-                t.title = "New tab"
-                createWeb(t)
-                showActive()
+                web.clearHistory()
+                web.clearFormData()
+                web.loadUrl("https://www.instagram.com/")
+                t.url = "https://www.instagram.com/"
                 renderTabs()
                 saveTabs()
-                Toast.makeText(this, "This tab's cookies and website data were cleared", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "TAB " + (tabs.indexOf(t) + 1) + ": cookies, cache and website data cleared", Toast.LENGTH_LONG).show()
             }
         } catch (e: Exception) {
-            Toast.makeText(this, "Could not clear this tab: " + (e.message ?: e.javaClass.simpleName), Toast.LENGTH_LONG).show()
-            if (t.web == null) {
-                t.url = resume
-                createWeb(t)
-                showActive()
+            Toast.makeText(this, "Could not clear TAB " + (tabs.indexOf(t) + 1) + ": " + (e.message ?: e.javaClass.simpleName), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun confirmClearAll() {
+        AlertDialog.Builder(this)
+            .setTitle("Clear all app data?")
+            .setMessage("Clear cookies, cache and website data in all 10 tabs. All 10 tabs and their separate profiles will remain.")
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("CLEAR ALL DATA") { _, _ -> clearAllProfiles(0) }
+            .show()
+    }
+
+    private fun clearAllProfiles(index: Int) {
+        if (index >= tabs.size) {
+            tabs.forEach { it.web?.loadUrl("https://www.instagram.com/") }
+            Toast.makeText(this, "All 10 tabs cleared. Tabs were not removed.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val tab = tabs[index]
+        val web = tab.web
+        if (web == null) { clearAllProfiles(index + 1); return }
+        try {
+            web.stopLoading()
+            val profile = WebViewCompat.getProfile(web)
+            androidx.webkit.WebStorageCompat.deleteBrowsingData(profile.webStorage) {
+                web.clearHistory()
+                web.clearFormData()
+                clearAllProfiles(index + 1)
             }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not clear TAB " + (index + 1) + ": " + (e.message ?: e.javaClass.simpleName), Toast.LENGTH_LONG).show()
         }
     }
 
