@@ -215,8 +215,8 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(navy2); setStroke(dp(2), accent) }
             elevation = dp(8).toFloat()
-            contentDescription = "Open VPN options"
-            setOnClickListener { showVpnTools() }
+            contentDescription = "Open NordVPN"
+            setOnClickListener { openVpnProvider("com.nordvpn.android", "NordVPN") }
         }
         webHost.addView(vpnButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply { rightMargin = dp(16); bottomMargin = dp(82) })
         setContentView(root)
@@ -539,23 +539,6 @@ class MainActivity : Activity() {
     private fun saveSpreadsheet(data: JSONArray) {
         getSharedPreferences("browser", MODE_PRIVATE).edit()
             .putString("floating_sheet_v1", data.toString()).apply()
-    }
-
-    private fun showVpnTools() {
-        val options = arrayOf(
-            "Proton VPN  •  Open app",
-            "NordVPN  •  Open app"
-        )
-        AlertDialog.Builder(this)
-            .setTitle("Goru VPN")
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> openVpnProvider("ch.protonvpn.android", "Proton VPN")
-                    1 -> openVpnProvider("com.nordvpn.android", "NordVPN")
-                }
-            }
-            .setNegativeButton("CLOSE", null)
-            .show()
     }
 
     private fun openVpnProvider(packageName: String, providerName: String) {

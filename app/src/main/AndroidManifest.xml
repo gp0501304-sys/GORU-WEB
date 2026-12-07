@@ -1,6 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <queries>
-        <package android:name="ch.protonvpn.android" />
         <package android:name="com.nordvpn.android" />
     </queries>
     <uses-permission android:name="android.permission.INTERNET" />
