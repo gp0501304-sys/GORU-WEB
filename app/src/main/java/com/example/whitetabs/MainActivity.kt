@@ -343,41 +343,47 @@ class MainActivity : Activity() {
             return
         }
         val resume = web.url ?: t.url
-        web.stopLoading()
         try {
-            // Clear data through this tab's own profile. Do not delete the profile:
-            // Android WebView can reject deleteProfile while a WebView/profile is still alive.
+            // Capture this tab's profile before destroying its WebView. The profile
+            // remains valid and is independent of every other tab's profile.
             val profile = WebViewCompat.getProfile(web)
+            web.stopLoading()
+            web.clearHistory()
+            web.clearFormData()
+            web.clearCache(true)
+            webHost.removeView(web)
+            web.destroy()
+            t.web = null
+
+            val recreateTab = {
+                t.url = resume
+                t.title = "New tab"
+                createWeb(t)
+                showActive()
+                renderTabs()
+                saveTabs()
+                Toast.makeText(this, "This tab's cookies and website data were cleared", Toast.LENGTH_LONG).show()
+            }
+
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
                 androidx.webkit.WebStorageCompat.deleteBrowsingData(profile.webStorage) {
-                    web.clearHistory()
-                    web.clearFormData()
-                    web.clearCache(true)
-                    t.url = resume
-                    t.title = "New tab"
-                    web.loadUrl(resume)
-                    renderTabs()
-                    saveTabs()
-                    Toast.makeText(this, "This tab's cookies and website data were cleared", Toast.LENGTH_LONG).show()
+                    recreateTab()
                 }
             } else {
-                // Compatibility fallback for older Android System WebView versions.
+                // Older WebView fallback: clear this profile's cookies and WebStorage.
                 profile.cookieManager.removeAllCookies {
                     profile.cookieManager.flush()
                     profile.webStorage.deleteAllData()
-                    web.clearHistory()
-                    web.clearFormData()
-                    web.clearCache(true)
-                    t.url = resume
-                    t.title = "New tab"
-                    web.loadUrl(resume)
-                    renderTabs()
-                    saveTabs()
-                    Toast.makeText(this, "Cookies, site storage and cache cleared for this tab", Toast.LENGTH_LONG).show()
+                    recreateTab()
                 }
             }
         } catch (e: Exception) {
             Toast.makeText(this, "Could not clear this tab: " + (e.message ?: e.javaClass.simpleName), Toast.LENGTH_LONG).show()
+            if (t.web == null) {
+                t.url = resume
+                createWeb(t)
+                showActive()
+            }
         }
     }
 
