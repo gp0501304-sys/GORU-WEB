@@ -615,22 +615,24 @@ class MainActivity : Activity() {
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 val web = tab.web ?: return@setOnClickListener
-                web.evaluateJavascript("(function(){window.__goruPickPoints=[];if(window.__goruPickHandler)document.removeEventListener('click',window.__goruPickHandler,true);window.__goruPickHandler=function(e){e.preventDefault();e.stopImmediatePropagation();window.__goruPickPoints.push([e.clientX/Math.max(1,innerWidth),e.clientY/Math.max(1,innerHeight)]);var b=document.getElementById('__goru_pick_badge');if(b)b.textContent='Points: '+window.__goruPickPoints.length;};document.addEventListener('click',window.__goruPickHandler,true);var b=document.getElementById('__goru_pick_badge');if(!b){b=document.createElement('div');b.id='__goru_pick_badge';b.style='position:fixed;z-index:2147483647;top:8px;left:8px;background:#168f70;color:white;padding:10px;border-radius:9px;font: bold 14px sans-serif';document.documentElement.appendChild(b);}b.textContent='Tap webpage to add click points';return true;})()", null)
-                Toast.makeText(this, "Tap each desired webpage position, then press FINISH PICKING", Toast.LENGTH_LONG).show()
-                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).text = "FINISH PICKING"
-                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                    web.evaluateJavascript("(function(){document.removeEventListener('click',window.__goruPickHandler,true);var b=document.getElementById('__goru_pick_badge');if(b)b.remove();return JSON.stringify(window.__goruPickPoints||[]);})()") { result ->
-                        try {
-                            val decoded = org.json.JSONTokener(result ?: "[]").nextValue() as? String ?: "[]"
-                            val points = JSONArray(decoded)
-                            prefs.edit().putString("auto_points_" + tabId, points.toString()).apply()
-                            Toast.makeText(this, points.length().toString() + " click point(s) saved", Toast.LENGTH_SHORT).show()
-                            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).text = "PICK POINTS"
-                        } catch (_: Exception) {
-                            Toast.makeText(this, "Could not read points. Try again.", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
+                web.evaluateJavascript("""(function(){
+                    window.__goruPickPoints=[];
+                    if(window.__goruPickHandler)document.removeEventListener('click',window.__goruPickHandler,true);
+                    var b=document.getElementById('__goru_pick_badge');
+                    if(!b){b=document.createElement('div');b.id='__goru_pick_badge';b.style='position:fixed;z-index:2147483647;top:8px;left:8px;background:#168f70;color:white;padding:10px;border-radius:9px;font: bold 14px sans-serif;box-shadow:0 2px 8px #000';document.documentElement.appendChild(b);}
+                    b.innerHTML='Tap webpage to add points: 0<br><button id="__goru_finish_pick" style="margin-top:8px;padding:8px">STOP PICKING</button>';
+                    window.__goruPickHandler=function(e){if(e.target&&e.target.closest&&e.target.closest('#__goru_pick_badge'))return;e.preventDefault();e.stopImmediatePropagation();window.__goruPickPoints.push([e.clientX/Math.max(1,innerWidth),e.clientY/Math.max(1,innerHeight)]);b.firstChild.textContent='Tap webpage to add points: '+window.__goruPickPoints.length;};
+                    document.addEventListener('click',window.__goruPickHandler,true);
+                    document.getElementById('__goru_finish_pick').onclick=function(){
+                      document.removeEventListener('click',window.__goruPickHandler,true);
+                      localStorage.setItem('__goru_auto_points_tab_${tabId}',JSON.stringify(window.__goruPickPoints||[]));
+                      b.textContent='Picking stopped • '+(window.__goruPickPoints||[]).length+' points saved';
+                      setTimeout(function(){if(b)b.remove();},2500);
+                    };
+                    return true;
+                })();""".trimIndent(), null)
+                dialog.dismiss()
+                Toast.makeText(this, "Tap webpage positions. Use the green STOP PICKING button when finished.", Toast.LENGTH_LONG).show()
             }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val ms = interval.text.toString().toLongOrNull()?.coerceIn(100L, 60000L) ?: 1000L
@@ -672,7 +674,7 @@ class MainActivity : Activity() {
             (function(){
               if(window.__goruAutoTimer)clearInterval(window.__goruAutoTimer);
               if(window.__goruTextDetectTimer)clearInterval(window.__goruTextDetectTimer);
-              window.__goruAutoPoints=$jsPoints;window.__goruAutoIndex=0;
+              try{window.__goruAutoPoints=JSON.parse(localStorage.getItem('__goru_auto_points_tab_${tabId}')||'null')||$jsPoints;}catch(e){window.__goruAutoPoints=$jsPoints;}window.__goruAutoIndex=0;
               window.__goruTextTargets=$jsTargets;window.__goruTextMatches=[];window.__goruTextIndex=0;
               function detectText(){
                 var targets=window.__goruTextTargets||[];
