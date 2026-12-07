@@ -123,7 +123,7 @@ class MainActivity : Activity() {
                 if (action == EditorInfo.IME_ACTION_GO || event?.keyCode == KeyEvent.KEYCODE_ENTER) { navigate(); true } else false
             }
         }
-        addressRow.addView(address, LinearLayout.LayoutParams((resources.displayMetrics.widthPixels / 2) - dp(82), dp(46).toInt()))
+        addressRow.addView(address, LinearLayout.LayoutParams(resources.displayMetrics.widthPixels / 2, dp(46).toInt()))
         addressRow.addView(button("GO", true) { navigate() }, LinearLayout.LayoutParams(dp(54).toInt(), dp(44).toInt()).apply { leftMargin = dp(8).toInt() })
         root.addView(addressRow)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
