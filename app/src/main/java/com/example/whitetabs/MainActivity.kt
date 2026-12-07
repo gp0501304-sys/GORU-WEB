@@ -414,76 +414,79 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun loadScripts(tabId: Int): MutableList<JsScript> {
+        val prefs = getSharedPreferences("browser", MODE_PRIVATE)
+        val raw = prefs.getString("scripts_" + tabId, null)
+        if (raw.isNullOrBlank()) {
+            val legacy = prefs.getString("code_" + tabId, "").orEmpty()
+            return if (legacy.isBlank()) mutableListOf() else mutableListOf(JsScript("My first script", legacy, true))
+        }
+        return try {
+            val array = JSONArray(raw)
+            MutableList(array.length()) { i ->
+                val item = array.getJSONObject(i)
+                JsScript(item.optString("name", "Script " + (i + 1)), item.optString("code", ""), item.optBoolean("enabled", true))
+            }
+        } catch (_: Exception) { mutableListOf() }
+    }
+
+    private fun saveScripts(tabId: Int, scripts: List<JsScript>) {
+        val array = JSONArray()
+        scripts.forEach { script -> array.put(JSONObject().put("name", script.name).put("code", script.code).put("enabled", script.enabled)) }
+        getSharedPreferences("browser", MODE_PRIVATE).edit().putString("scripts_" + tabId, array.toString()).apply()
+    }
+
+    private data class ScriptEditorRow(val name: EditText, val enabled: CheckBox, val code: EditText)
+
     private fun showJavaScriptEditor() {
         val t = tabs.firstOrNull { it.id == activeId } ?: return
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(8), dp(18), dp(4))
+        val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(6), dp(14), dp(4)) }
+        val master = CheckBox(this).apply { text = "Allow custom JavaScript in this tab"; isChecked = t.jsEnabled; setTextColor(ink) }
+        val auto = CheckBox(this).apply { text = "Autorun enabled scripts after every page load"; isChecked = t.jsAutoRun; setTextColor(ink) }
+        outer.addView(master)
+        outer.addView(auto)
+        outer.addView(label("Each script has its own ON/OFF switch. Only enabled scripts run.", 11, muted))
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val rows = mutableListOf<ScriptEditorRow>()
+        fun addScript(script: JsScript) {
+            val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(9), dp(7), dp(9), dp(7)); background = rounded(pale, 10) }
+            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val name = EditText(this).apply { setSingleLine(true); hint = "Script name"; textSize = 13f; setTextColor(ink); setText(script.name); background = rounded(Color.WHITE, 8); setPadding(dp(8), 0, dp(8), 0) }
+            val toggle = CheckBox(this).apply { text = "ON"; isChecked = script.enabled; setTextColor(ink); textSize = 12f }
+            top.addView(name, LinearLayout.LayoutParams(0, dp(40), 1f))
+            top.addView(toggle)
+            card.addView(top)
+            val code = EditText(this).apply { hint = "Paste JavaScript code here"; gravity = Gravity.TOP or Gravity.START; minLines = 4; maxLines = 7; textSize = 12f; setTextColor(ink); setPadding(dp(9), dp(8), dp(9), dp(8)); background = rounded(Color.WHITE, 8); setText(script.code) }
+            card.addView(code, LinearLayout.LayoutParams(-1, dp(110)).apply { topMargin = dp(5) })
+            val remove = TextView(this).apply { text = "REMOVE SCRIPT"; textSize = 10f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(194, 65, 85)); gravity = Gravity.END or Gravity.CENTER_VERTICAL; setPadding(0, dp(5), 0, dp(2)); setOnClickListener { rows.removeAll { it.name === name }; list.removeView(card) } }
+            card.addView(remove)
+            rows.add(ScriptEditorRow(name, toggle, code))
+            list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
         }
-        val enabled = CheckBox(this).apply {
-            text = "Allow running custom scripts in this tab"
-            isChecked = t.jsEnabled
-            setTextColor(ink)
+        loadScripts(t.id).forEach { addScript(it) }
+        if (rows.isEmpty()) addScript(JsScript("Script 1", "", true))
+        val scroll = ScrollView(this).apply { addView(list) }
+        outer.addView(scroll, LinearLayout.LayoutParams(-1, dp(330)).apply { topMargin = dp(6) })
+        outer.addView(button("+ ADD JAVASCRIPT", true) { addScript(JsScript("Script " + (rows.size + 1), "", true)) }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(5) })
+        val dialog = AlertDialog.Builder(this).setTitle("TAB " + (tabs.indexOf(t) + 1) + " • JavaScript").setView(outer).setNegativeButton("CLOSE", null).setNeutralButton("SAVE", null).setPositiveButton("RUN ENABLED", null).create()
+        fun persist() {
+            t.jsEnabled = master.isChecked
+            t.jsAutoRun = auto.isChecked
+            val scripts = rows.mapIndexed { i, row -> JsScript(row.name.text.toString().ifBlank { "Script " + (i + 1) }, row.code.text.toString(), row.enabled.isChecked) }
+            saveScripts(t.id, scripts)
+            getSharedPreferences("browser", MODE_PRIVATE).edit().putBoolean("js_" + t.id, t.jsEnabled).putBoolean("js_auto_" + t.id, t.jsAutoRun).remove("code_" + t.id).apply()
         }
-        val autoRun = CheckBox(this).apply {
-            text = "Autorun saved JavaScript whenever a page loads"
-            isChecked = t.jsAutoRun
-            setTextColor(ink)
-        }
-        val code = EditText(this).apply {
-            hint = "Write or paste JavaScript here..."
-            gravity = Gravity.TOP or Gravity.START
-            minLines = 7
-            maxLines = 12
-            textSize = 13f
-            setTextColor(ink)
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = rounded(pale, 10)
-            setText(getSharedPreferences("browser", MODE_PRIVATE).getString("code_" + t.id, ""))
-        }
-        box.addView(enabled)
-        box.addView(autoRun)
-        box.addView(label("Autorun works only when custom scripts are allowed. It runs after each completed page load in this tab.", 11, muted))
-        box.addView(code, LinearLayout.LayoutParams(-1, dp(190)).apply { topMargin = dp(8) })
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("TAB " + (tabs.indexOf(t) + 1) + " • JavaScript")
-            .setView(box)
-            .setNegativeButton("CLOSE", null)
-            .setNeutralButton("SAVE", null)
-            .setPositiveButton("RUN", null)
-            .create()
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
-                t.jsEnabled = enabled.isChecked
-                t.jsAutoRun = autoRun.isChecked
-                getSharedPreferences("browser", MODE_PRIVATE).edit()
-                    .putBoolean("js_" + t.id, t.jsEnabled)
-                    .putBoolean("js_auto_" + t.id, t.jsAutoRun)
-                    .putString("code_" + t.id, code.text.toString()).apply()
-                Toast.makeText(this, "JavaScript setting saved for this tab", Toast.LENGTH_SHORT).show()
-            }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { persist(); Toast.makeText(this, "Scripts and ON/OFF settings saved", Toast.LENGTH_SHORT).show() }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                t.jsEnabled = enabled.isChecked
-                t.jsAutoRun = autoRun.isChecked
-                getSharedPreferences("browser", MODE_PRIVATE).edit()
-                    .putBoolean("js_" + t.id, t.jsEnabled)
-                    .putBoolean("js_auto_" + t.id, t.jsAutoRun)
-                    .putString("code_" + t.id, code.text.toString()).apply()
-                if (!t.jsEnabled) {
-                    Toast.makeText(this, "Allow custom scripts in this tab first", Toast.LENGTH_SHORT).show()
-                } else {
-                    val script = code.text.toString()
-                    if (script.isNotBlank()) {
-                        t.web?.evaluateJavascript(script, null)
-                        Toast.makeText(this, "Script sent to TAB " + (tabs.indexOf(t) + 1), Toast.LENGTH_SHORT).show()
-                    }
-                }
+                persist()
+                if (!t.jsEnabled) Toast.makeText(this, "Turn on Allow custom JavaScript first", Toast.LENGTH_SHORT).show()
+                else { val scripts = loadScripts(t.id).filter { it.enabled && it.code.isNotBlank() }; scripts.forEach { t.web?.evaluateJavascript(it.code, null) }; Toast.makeText(this, "Ran " + scripts.size + " enabled script(s)", Toast.LENGTH_SHORT).show() }
                 dialog.dismiss()
             }
         }
         dialog.show()
     }
-
     private fun navigate() {
         val raw = address.text.toString().trim()
         if (raw.isEmpty()) return
