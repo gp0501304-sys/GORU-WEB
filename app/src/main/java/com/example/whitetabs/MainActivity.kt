@@ -46,6 +46,7 @@ class MainActivity : Activity() {
     private val maxTabs = 20
     private lateinit var tabStrip: LinearLayout
     private lateinit var webHost: FrameLayout
+    private lateinit var spreadsheetButton: TextView
     private lateinit var address: EditText
     private lateinit var countLabel: TextView
     private lateinit var progress: ProgressBar
@@ -183,7 +184,7 @@ class MainActivity : Activity() {
 
         webHost = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
         root.addView(webHost, LinearLayout.LayoutParams(-1, 0, 1f))
-        val sheetButton = TextView(this).apply {
+        spreadsheetButton = TextView(this).apply {
             text = "▦"
             textSize = 25f
             typeface = Typeface.DEFAULT_BOLD
@@ -194,7 +195,7 @@ class MainActivity : Activity() {
             contentDescription = "Open floating spreadsheet"
             setOnClickListener { showSpreadsheet() }
         }
-        webHost.addView(sheetButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply { rightMargin = dp(16); bottomMargin = dp(18) })
+        webHost.addView(spreadsheetButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply { rightMargin = dp(16); bottomMargin = dp(18) })
 
         setContentView(root)
     }
@@ -287,6 +288,7 @@ class MainActivity : Activity() {
         tab.web = w
         // Keep every tab's WebView attached; hide inactive views instead of destroying/reloading them.
         webHost.addView(w, FrameLayout.LayoutParams(-1, -1))
+        spreadsheetButton.bringToFront()
         w.visibility = if (tab.id == activeId) View.VISIBLE else View.INVISIBLE
         w.loadUrl(tab.url)
     }
