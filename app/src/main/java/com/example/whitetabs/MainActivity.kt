@@ -82,7 +82,7 @@ class MainActivity : Activity() {
             createWeb(tab)
         }
         nextId = (tabs.maxOfOrNull { it.id } ?: 0) + 1
-        activeId = p.getInt("active", 1).coerceIn(1, maxTabs)
+        activeId = p.getInt("active", 1).coerceIn(1, defaultTabs)
         showActive()
         renderTabs()
     }
