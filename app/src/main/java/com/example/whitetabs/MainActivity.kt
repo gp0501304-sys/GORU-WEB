@@ -215,8 +215,8 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(35, 145, 115)) }
             elevation = dp(8).toFloat()
-            contentDescription = "Open per-tab task recorder"
-            setOnClickListener { showTaskManager() }
+            contentDescription = "Open per-tab click recorder"
+            setOnClickListener { showClickManager() }
         }
         webHost.addView(taskButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply { rightMargin = dp(16); bottomMargin = dp(82) })
 
@@ -282,7 +282,7 @@ class MainActivity : Activity() {
                 }
             }
             override fun onPageFinished(view: WebView?, url: String?) {
-                if (recordingTabs.contains(tab.id)) installTaskRecorder(tab.id)
+                if (recordingTabs.contains(tab.id)) installClickRecorder(tab.id)
                 if (runningTasks.containsKey(tab.id)) scheduleTaskStep(tab.id, 900)
                 if (url != null) tab.url = url
                 tab.title = view?.title?.takeIf { it.isNotBlank() } ?: hostName(url)
@@ -625,7 +625,7 @@ class MainActivity : Activity() {
         fun record(kind: String, selector: String, value: String) {
             if (!recordingTabs.contains(tabId)) return
             if (selector.length > 1500 || value.length > 500) return
-            if (kind != "click" && kind != "select") return
+            if (kind != "click") return
             runOnUiThread {
                 if (recordingTabs.contains(tabId)) {
                     val list = recordingActions.getOrPut(tabId) { mutableListOf() }
@@ -661,41 +661,24 @@ class MainActivity : Activity() {
         getSharedPreferences("browser", MODE_PRIVATE).edit().putString("tasks_" + tabId, arr.toString()).apply()
     }
 
-    private fun installTaskRecorder(tabId: Int) {
+    private fun installClickRecorder(tabId: Int) {
         val js = """
             (function(){
-              if(window.__goruTaskRecorder) return;
-              window.__goruTaskRecorder=true;
-              function sel(el){
-                if(!el || el===document.body) return 'body';
-                if(el.id) return '#'+CSS.escape(el.id);
-                var parts=[], n=el;
-                while(n && n.nodeType===1 && n!==document.body && parts.length<6){
-                  var p=n.tagName.toLowerCase();
-                  if(n.getAttribute('name')) p+='[name="'+CSS.escape(n.getAttribute('name'))+'"]';
-                  else if(n.getAttribute('aria-label')) p+='[aria-label="'+CSS.escape(n.getAttribute('aria-label'))+'"]';
-                  else if(n.parentElement){var same=Array.from(n.parentElement.children).filter(x=>x.tagName===n.tagName); if(same.length>1)p+=':nth-of-type('+(same.indexOf(n)+1)+')';}
-                  parts.unshift(p); n=n.parentElement;
-                }
-                return parts.join(' > ');
-              }
+              if(window.__goruClickRecorder) return;
+              window.__goruClickRecorder=true;
               document.addEventListener('click',function(e){
-                var el=e.target && e.target.closest ? e.target.closest('a,button,input[type=button],input[type=submit],[role=button],label,select') || e.target : e.target;
-                if(!el) return;
-                if(el.matches && (el.matches('input[type=password],input[autocomplete*=one-time-code],input[name*=otp i]'))) return;
-                window.GoruTaskBridge.record('click',sel(el),String(el.innerText||el.getAttribute('aria-label')||el.value||'').trim().replace(/\\s+/g,' ').slice(0,120));
-              },true);
-              document.addEventListener('change',function(e){
                 var el=e.target;
-                if(!el || el.tagName!=='SELECT') return;
-                window.GoruTaskBridge.record('select',sel(el),String(el.value||'').slice(0,500));
+                if(!el) return;
+                var text=String(el.innerText||el.getAttribute('aria-label')||el.value||'').trim().replace(/\\s+/g,' ').slice(0,120);
+                var point=[Math.round(e.clientX),Math.round(e.clientY),Math.round(window.scrollX),Math.round(window.scrollY)].join(',');
+                window.GoruTaskBridge.record('click',point,text);
               },true);
             })();
         """.trimIndent()
         tabs.firstOrNull { it.id == tabId }?.web?.evaluateJavascript(js, null)
     }
 
-    private fun showTaskManager() {
+    private fun showClickManager() {
         val tab = tabs.firstOrNull { it.id == activeId } ?: return
         val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
         val status = label("TAB " + (tabs.indexOf(tab) + 1) + " • Saved tasks stay separate for each tab", 12, muted, true)
@@ -718,41 +701,41 @@ class MainActivity : Activity() {
         }
         render()
         outer.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, dp(210)))
-        val dialog = AlertDialog.Builder(this).setTitle("Goru Task Manager").setView(outer).setNegativeButton("CLOSE", null).create()
-        val record = if (recordingTabs.contains(tab.id)) button("STOP & SAVE RECORDING", true) {
+        val dialog = AlertDialog.Builder(this).setTitle("Goru Click Manager").setView(outer).setNegativeButton("CLOSE", null).create()
+        val record = if (recordingTabs.contains(tab.id)) button("STOP & SAVE CLICKS", true) {
             val name = EditText(this).apply { hint = "Task name"; setSingleLine(true) }
-            AlertDialog.Builder(this).setTitle("Save recorded task").setView(name)
+            AlertDialog.Builder(this).setTitle("Save click sequence").setView(name)
                 .setNegativeButton("DISCARD") { _, _ -> recordingTabs.remove(tab.id); recordingActions.remove(tab.id) }
                 .setPositiveButton("SAVE") { _, _ ->
                     recordingTabs.remove(tab.id)
                     val actions = recordingActions.remove(tab.id)?.toList().orEmpty()
                     if (actions.isNotEmpty()) {
                         val tasks = savedTasks(tab.id)
-                        tasks.add(SavedTask(System.currentTimeMillis(), name.text.toString().ifBlank { "Task " + (tasks.size + 1) }, actions))
+                        tasks.add(SavedTask(System.currentTimeMillis(), name.text.toString().ifBlank { "Click task " + (tasks.size + 1) }, actions))
                         saveTasks(tab.id, tasks)
-                        Toast.makeText(this, "Saved " + actions.size + " task steps", Toast.LENGTH_SHORT).show()
-                    } else Toast.makeText(this, "No supported actions recorded", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Saved " + actions.size + " clicks", Toast.LENGTH_SHORT).show()
+                    } else Toast.makeText(this, "No webpage clicks recorded", Toast.LENGTH_SHORT).show()
                 }.show()
-        } else button("● START RECORDING", true) {
+        } else button("● START CLICK RECORDING", true) {
             recordingActions[tab.id] = mutableListOf()
             recordingTabs.add(tab.id)
             installTaskRecorder(tab.id)
-            Toast.makeText(this, "Recording in TAB " + (tabs.indexOf(tab) + 1) + ". Close this panel and perform actions; typed text and passwords are not recorded.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Recording clicks in TAB " + (tabs.indexOf(tab) + 1) + ". Close this panel and tap the webpage; text and passwords are not recorded.", Toast.LENGTH_LONG).show()
             // Close the manager so the webpage can be used while recording.
             dialog.dismiss()
         }
         outer.addView(record, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(6) })
-        val stop = button("STOP RUNNING TASK", false) { stopTask(tab.id) }
+        val stop = button("STOP AUTCLICK", false) { stopTask(tab.id) }
         outer.addView(stop, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(5) })
         dialog.show()
     }
 
     private fun replayTask(tabId: Int, task: SavedTask) {
-        if (task.actions.isEmpty()) { Toast.makeText(this, "This task has no actions", Toast.LENGTH_SHORT).show(); return }
+        if (task.actions.isEmpty()) { Toast.makeText(this, "This click task has no clicks", Toast.LENGTH_SHORT).show(); return }
         runningTasks[tabId] = task
         runningIndexes[tabId] = 0
         taskRetries[tabId] = 0
-        Toast.makeText(this, "Running " + task.name + " in TAB " + (tabs.indexOfFirst { it.id == tabId } + 1), Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Autoclicking " + task.name + " in TAB " + (tabs.indexOfFirst { it.id == tabId } + 1), Toast.LENGTH_SHORT).show()
         runTaskStep(tabId)
     }
 
@@ -762,7 +745,7 @@ class MainActivity : Activity() {
         val index = runningIndexes[tabId] ?: 0
         if (index >= task.actions.size) {
             runningTasks.remove(tabId); runningIndexes.remove(tabId); taskRetries.remove(tabId)
-            Toast.makeText(this, "Task finished: " + task.name, Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Click task finished: " + task.name, Toast.LENGTH_SHORT).show()
             return
         }
         val action = task.actions[index]
@@ -770,9 +753,10 @@ class MainActivity : Activity() {
         if (web == null) { stopTask(tabId); return }
         val selector = JSONObject.quote(action.selector)
         val value = JSONObject.quote(action.value)
-        val js = if (action.kind == "select") {
-            "(function(){try{var e=document.querySelector($selector);if(!e)return false;e.value=$value;e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));return true;}catch(x){return false;}})()"
+        val js = if (action.selector.matches(Regex("\\d+,-?\\d+,\\d+,\\d+"))) {
+            "(function(){try{var p=$selector.split(',').map(Number);var x=p[0],y=p[1],sx=p[2],sy=p[3];if(!Number.isFinite(x)||!Number.isFinite(y))return false;window.scrollTo(sx,sy);var e=document.elementFromPoint(x,y);if(!e)return false;e.click();return true;}catch(x){return false;}})()"
         } else {
+            // Backward compatibility for click tasks saved by the previous selector-based recorder.
             "(function(){try{var e=null;try{e=document.querySelector($selector);}catch(ignore){}if(!e && $value){var wanted=String($value).trim().toLowerCase();var nodes=Array.from(document.querySelectorAll('button,a,[role=button],input[type=button],input[type=submit],label'));e=nodes.find(n=>String(n.innerText||n.getAttribute('aria-label')||n.value||'').trim().replace(/\\s+/g,' ').toLowerCase()===wanted)||nodes.find(n=>wanted.length>2&&String(n.innerText||n.getAttribute('aria-label')||n.value||'').trim().toLowerCase().includes(wanted));}if(!e)return false;e.scrollIntoView({block:'center',inline:'center'});e.click();return true;}catch(x){return false;}})()"
         }
         web.evaluateJavascript(js) { result ->
@@ -785,7 +769,7 @@ class MainActivity : Activity() {
                     scheduleTaskStep(tabId, 1000)
                 } else {
                     stopTask(tabId)
-                    Toast.makeText(this, "Task stopped: element still missing after 15 seconds. The website may have changed; record that step again.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Autoclick stopped: the recorded screen position could not be tapped. The webpage layout may have changed.", Toast.LENGTH_LONG).show()
                 }
             } else {
                 taskRetries[tabId] = 0
@@ -807,7 +791,7 @@ class MainActivity : Activity() {
         runningIndexes.remove(tabId)
         taskRetries.remove(tabId)
         taskCallbacks.remove(tabId)?.let { taskHandler.removeCallbacks(it) }
-        Toast.makeText(this, "Task stopped for this tab", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Autoclick stopped for this tab", Toast.LENGTH_SHORT).show()
     }
 
     private fun navigate() {
