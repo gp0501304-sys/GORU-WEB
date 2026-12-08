@@ -36,6 +36,23 @@ class GoruAccessibilityService : AccessibilityService() {
         }, null)
     }
 
+    fun swipe(x: Float, y: Float, direction: String, callback: (Boolean) -> Unit): Boolean {
+        val distance = 520f
+        val startY = if (direction == "up") y + distance / 2f else y - distance / 2f
+        val endY = if (direction == "up") y - distance / 2f else y + distance / 2f
+        val path = Path().apply {
+            moveTo(x, startY.coerceAtLeast(1f))
+            lineTo(x, endY.coerceAtLeast(1f))
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 350))
+            .build()
+        return dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) { callback(true) }
+            override fun onCancelled(gestureDescription: GestureDescription?) { callback(false) }
+        }, null)
+    }
+
     companion object {
         @Volatile
         var instance: GoruAccessibilityService? = null
