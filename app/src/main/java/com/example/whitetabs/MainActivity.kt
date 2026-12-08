@@ -458,7 +458,7 @@ class MainActivity : Activity() {
                 }
             }
             override fun onPageFinished(view: WebView?, url: String?) {
-                if (recordingTabs.contains(tab.id)) installClickRecorder(tab.id)
+                if (recordingClicks) installClickRecorder(tab.id)
                 if (runningTasks.containsKey(tab.id)) scheduleTaskStep(tab.id, 900)
                 if (url != null) tab.url = url
                 tab.title = view?.title?.takeIf { it.isNotBlank() } ?: hostName(url)
