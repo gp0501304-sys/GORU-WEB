@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="autoclick_accessibility_description">Allows GORU WEB to perform screen taps for saved autoclick tasks when you enable this service.</string>
+</resources>
