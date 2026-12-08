@@ -1325,11 +1325,15 @@ class MainActivity : Activity() {
                     .setNegativeButton("CANCEL", null)
                     .setPositiveButton("OPEN SETTINGS") { _, _ -> openAccessibilitySettings() }.show()
             } else {
+                markers.forEach { it.visibility = View.GONE }
                 val task = SavedTask(System.currentTimeMillis(), "Floating autoclick", points.toList(), 1000L)
                 replayTask(task)
             }
         }
-        control("■", 0xFFB3261E.toInt()) { stopTask(0) }
+        control("■", 0xFFB3261E.toInt()) {
+            stopTask(0)
+            markers.forEach { it.visibility = View.VISIBLE }
+        }
         control("S", 0xFF6750A4.toInt()) {
             if (points.isEmpty()) { Toast.makeText(this, "Add points before saving", Toast.LENGTH_SHORT).show(); return@control }
             val name = EditText(this).apply { setSingleLine(true); setText("My autoclick sequence") }
