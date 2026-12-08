@@ -219,7 +219,35 @@ class MainActivity : Activity() {
             setOnClickListener { openVpnProvider("com.nordvpn.android", "NordVPN") }
         }
         webHost.addView(vpnButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply { rightMargin = dp(16); bottomMargin = dp(82) })
+        val contactButton = TextView(this).apply {
+            text = "CONTACT"
+            textSize = 9f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(accent)
+                setStroke(dp(2), Color.WHITE)
+            }
+            elevation = dp(8).toFloat()
+            contentDescription = "Open contact and social profile links"
+            setOnClickListener { showContactLinks() }
+        }
+        // Keep the contact shortcut directly above the VPN floating button.
+        webHost.addView(contactButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply {
+            rightMargin = dp(16)
+            bottomMargin = dp(146)
+        })
         setContentView(root)
+    }
+
+    private fun showContactLinks() {
+        AlertDialog.Builder(this)
+            .setTitle("Contact & Social Profiles")
+            .setMessage("Your contact and social profile links will appear here. Send me the profile URLs you want to add.")
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     private fun dp(v: Int): Int = (v * dp).toInt()
