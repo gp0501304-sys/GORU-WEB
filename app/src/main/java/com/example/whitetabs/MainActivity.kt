@@ -1334,6 +1334,11 @@ class MainActivity : Activity() {
             stopTask(0)
             markers.forEach { it.visibility = View.VISIBLE }
         }
+        control("L", 0xFF455A64.toInt()) {
+            markers.forEach { root.removeView(it) }
+            root.removeView(toolbar)
+            showClickManager()
+        }
         control("S", 0xFF6750A4.toInt()) {
             if (points.isEmpty()) { Toast.makeText(this, "Add points before saving", Toast.LENGTH_SHORT).show(); return@control }
             val name = EditText(this).apply { setSingleLine(true); setText("My autoclick sequence") }
