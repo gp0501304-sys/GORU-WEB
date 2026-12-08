@@ -270,7 +270,7 @@ class MainActivity : Activity() {
             bottomMargin = dp(146)
         })
         val autoclickButton = TextView(this).apply {
-            text = "AUTO"
+            text = "AUTO+"
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
@@ -281,7 +281,7 @@ class MainActivity : Activity() {
                 setStroke(dp(2), Color.WHITE)
             }
             elevation = dp(8).toFloat()
-            contentDescription = "Open multi-point autoclick"
+            contentDescription = "Open GORU Automation Studio"
             setOnClickListener { showClickManager() }
         }
         // Autoclick shortcut sits immediately above CONTACT in the right-side floating stack.
