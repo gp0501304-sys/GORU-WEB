@@ -30,11 +30,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : Activity() {
-    private data class TaskAction(val kind: String, val selector: String, val value: String = "")
-    private data class SavedTask(val id: Long, val name: String, val actions: List<TaskAction>)
+    private data class TaskAction(val kind: String, val selector: String, val value: String = "", val delayMs: Long = 1000L)
+    private data class SavedTask(val id: Long, val name: String, val actions: List<TaskAction>, val intervalMs: Long = 1000L)
     private val taskHandler = Handler(Looper.getMainLooper())
-    private val recordingTabs = mutableSetOf<Int>()
-    private val recordingActions = mutableMapOf<Int, MutableList<TaskAction>>()
+    private var recordingClicks = false
+    private val recordingActions = mutableListOf<TaskAction>()
+    private var lastRecordedClickAt = 0L
+    private var lastRecordedX = -1f
+    private var lastRecordedY = -1f
     private val runningTasks = mutableMapOf<Int, SavedTask>()
     private val runningIndexes = mutableMapOf<Int, Int>()
     private val taskCallbacks = mutableMapOf<Int, Runnable>()
@@ -1033,45 +1036,91 @@ class MainActivity : Activity() {
             .setNegativeButton("DONE", null).show()
     }
 
-    private inner class ClickBridge(private val tabId: Int) {
+    inner class ClickBridge(private val tabId: Int) {
         @JavascriptInterface
         fun record(kind: String, selector: String, value: String) {
-            if (!recordingTabs.contains(tabId)) return
-            if (selector.length > 1500 || value.length > 500) return
-            if (kind != "click") return
+            if (!recordingClicks || kind != "click" || selector.length > 1500) return
+            val parts = selector.split(",")
+            if (parts.size < 2) return
+            val x = parts[0].toFloatOrNull() ?: return
+            val y = parts[1].toFloatOrNull() ?: return
             runOnUiThread {
-                if (recordingTabs.contains(tabId)) {
-                    val list = recordingActions.getOrPut(tabId) { mutableListOf() }
-                    if (list.size < 300) list.add(TaskAction(kind, selector, value))
-                }
+                if (!recordingClicks) return@runOnUiThread
+                val web = tabs.firstOrNull { it.id == tabId }?.web ?: return@runOnUiThread
+                val location = IntArray(2)
+                web.getLocationOnScreen(location)
+                recordScreenTap(location[0] + x * web.scale, location[1] + y * web.scale)
             }
         }
     }
 
-    private fun savedTasks(tabId: Int): MutableList<SavedTask> {
-        val raw = getSharedPreferences("browser", MODE_PRIVATE).getString("tasks_" + tabId, null) ?: return mutableListOf()
-        return try {
-            val arr = JSONArray(raw)
-            MutableList(arr.length()) { i ->
-                val obj = arr.getJSONObject(i)
-                val acts = obj.optJSONArray("actions") ?: JSONArray()
-                val parsed = MutableList(acts.length()) { j ->
-                    val a = acts.getJSONObject(j)
-                    TaskAction(a.optString("kind"), a.optString("selector"), a.optString("value"))
-                }
-                SavedTask(obj.optLong("id", i.toLong()), obj.optString("name", "Task " + (i + 1)), parsed)
-            }
-        } catch (_: Exception) { mutableListOf() }
+    private fun recordScreenTap(x: Float, y: Float) {
+        if (!recordingClicks || recordingActions.size >= 500) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastRecordedClickAt < 280 && kotlin.math.abs(x - lastRecordedX) < dp(24) && kotlin.math.abs(y - lastRecordedY) < dp(24)) return
+        val delay = if (lastRecordedClickAt == 0L) 0L else (now - lastRecordedClickAt).coerceAtLeast(0L)
+        recordingActions.add(TaskAction("screen", "${x.toInt()},${y.toInt()}", "", delay))
+        lastRecordedClickAt = now
+        lastRecordedX = x
+        lastRecordedY = y
     }
 
-    private fun saveTasks(tabId: Int, tasks: List<SavedTask>) {
+    private fun savedTasks(): MutableList<SavedTask> {
+        val prefs = getSharedPreferences("browser", MODE_PRIVATE)
+        val raw = prefs.getString("autoclick_tasks_global", null)
+        if (raw != null) {
+            return try {
+                val arr = JSONArray(raw)
+                MutableList(arr.length()) { i ->
+                    val obj = arr.getJSONObject(i)
+                    val acts = obj.optJSONArray("actions") ?: JSONArray()
+                    val parsed = MutableList(acts.length()) { j ->
+                        val a = acts.getJSONObject(j)
+                        TaskAction(a.optString("kind", "screen"), a.optString("selector"), a.optString("value"), a.optLong("delayMs", 1000L))
+                    }
+                    SavedTask(obj.optLong("id", i.toLong()), obj.optString("name", "Task " + (i + 1)), parsed, obj.optLong("intervalMs", 1000L).coerceIn(50L, 60000L))
+                }
+            } catch (_: Exception) { mutableListOf() }
+        }
+        val migrated = mutableListOf<SavedTask>()
+        tabs.forEach { tab ->
+            val legacy = prefs.getString("tasks_" + tab.id, null) ?: return@forEach
+            try {
+                val arr = JSONArray(legacy)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val acts = obj.optJSONArray("actions") ?: JSONArray()
+                    val converted = mutableListOf<TaskAction>()
+                    val web = tab.web
+                    val location = IntArray(2)
+                    web?.getLocationOnScreen(location)
+                    for (j in 0 until acts.length()) {
+                        val a = acts.getJSONObject(j)
+                        val p = a.optString("selector").split(",")
+                        if (p.size >= 2) {
+                            val x = p[0].toFloatOrNull() ?: continue
+                            val y = p[1].toFloatOrNull() ?: continue
+                            val sx = (location[0] + x * (web?.scale ?: 1f)).toInt()
+                            val sy = (location[1] + y * (web?.scale ?: 1f)).toInt()
+                            converted.add(TaskAction("screen", "$sx,$sy", "", 1000L))
+                        }
+                    }
+                    if (converted.isNotEmpty()) migrated.add(SavedTask(obj.optLong("id", System.currentTimeMillis()), obj.optString("name", "Imported tab task"), converted, 1000L))
+                }
+            } catch (_: Exception) { }
+        }
+        saveTasks(migrated)
+        return migrated
+    }
+
+    private fun saveTasks(tasks: List<SavedTask>) {
         val arr = JSONArray()
         tasks.forEach { task ->
             val acts = JSONArray()
-            task.actions.forEach { a -> acts.put(JSONObject().put("kind", a.kind).put("selector", a.selector).put("value", a.value)) }
-            arr.put(JSONObject().put("id", task.id).put("name", task.name).put("actions", acts))
+            task.actions.forEach { a -> acts.put(JSONObject().put("kind", a.kind).put("selector", a.selector).put("value", a.value).put("delayMs", a.delayMs)) }
+            arr.put(JSONObject().put("id", task.id).put("name", task.name).put("intervalMs", task.intervalMs).put("actions", acts))
         }
-        getSharedPreferences("browser", MODE_PRIVATE).edit().putString("tasks_" + tabId, arr.toString()).apply()
+        getSharedPreferences("browser", MODE_PRIVATE).edit().putString("autoclick_tasks_global", arr.toString()).apply()
     }
 
     private fun installClickRecorder(tabId: Int) {
@@ -1080,11 +1129,9 @@ class MainActivity : Activity() {
               if(window.__goruClickRecorder) return;
               window.__goruClickRecorder=true;
               document.addEventListener('click',function(e){
-                var el=e.target;
-                if(!el) return;
-                var text=String(el.innerText||el.getAttribute('aria-label')||el.value||'').trim().replace(/\\s+/g,' ').slice(0,120);
+                if(!e.target) return;
                 var point=[Math.round(e.clientX),Math.round(e.clientY),Math.round(window.scrollX),Math.round(window.scrollY)].join(',');
-                window.GoruClickBridge.record('click',point,text);
+                window.GoruClickBridge.record('click',point,'');
               },true);
             })();
         """.trimIndent()
@@ -1092,59 +1139,70 @@ class MainActivity : Activity() {
     }
 
     private fun showClickManager() {
-        val tab = tabs.firstOrNull { it.id == activeId } ?: return
         val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
-        val status = label("TAB " + (tabs.indexOf(tab) + 1) + " • Tasks saved per tab • Accessibility " + if (GoruAccessibilityService.instance != null) "ON" else "OFF", 12, muted, true)
-        outer.addView(status, LinearLayout.LayoutParams(-1, dp(44)))
+        outer.addView(label("APP-WIDE SCRIPTS • Accessibility " + if (GoruAccessibilityService.instance != null) "ON" else "OFF", 12, muted, true), LinearLayout.LayoutParams(-1, dp(38)))
         outer.addView(button("ENABLE ACCESSIBILITY PERMISSION", false) { openAccessibilitySettings() }, LinearLayout.LayoutParams(-1, dp(40)).apply { bottomMargin = dp(6) })
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun render() {
             list.removeAllViews()
-            val tasks = savedTasks(tab.id)
-            if (tasks.isEmpty()) list.addView(label("No saved tasks in this tab yet.", 13, muted))
+            val tasks = savedTasks()
+            if (tasks.isEmpty()) list.addView(label("No saved scripts yet. Start recording to create an app-wide script.", 13, muted))
             tasks.forEach { task ->
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(5), dp(5), dp(5), dp(5)); background = rounded(pale, 9) }
-                row.addView(label(task.name + " • " + task.actions.size + " steps", 12, ink, true), LinearLayout.LayoutParams(0, dp(40), 1f))
-                row.addView(button("RUN", true) { replayTask(tab.id, task) }, LinearLayout.LayoutParams(dp(54), dp(36)))
-                row.addView(button("×", false) {
-                    val updated = savedTasks(tab.id).filterNot { it.id == task.id }
-                    saveTasks(tab.id, updated); render()
-                }, LinearLayout.LayoutParams(dp(38), dp(36)))
+                row.addView(label(task.name + " • " + task.actions.size + " taps • " + task.intervalMs + " ms", 11, ink, true), LinearLayout.LayoutParams(0, dp(40), 1f))
+                row.addView(button("RUN", true) { replayTask(task) }, LinearLayout.LayoutParams(dp(54), dp(36)))
+                row.addView(button("×", false) { saveTasks(savedTasks().filterNot { it.id == task.id }); render() }, LinearLayout.LayoutParams(dp(38), dp(36)))
                 list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
             }
         }
         render()
-        outer.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, dp(210)))
-        val dialog = AlertDialog.Builder(this).setTitle("Goru Click Manager").setView(outer).setNegativeButton("CLOSE", null).create()
-        val record = if (recordingTabs.contains(tab.id)) button("STOP & SAVE CLICKS", true) {
-            val name = EditText(this).apply { hint = "Task name"; setSingleLine(true) }
-            AlertDialog.Builder(this).setTitle("Save click sequence").setView(name)
-                .setNegativeButton("DISCARD") { _, _ -> recordingTabs.remove(tab.id); recordingActions.remove(tab.id) }
-                .setPositiveButton("SAVE") { _, _ ->
-                    recordingTabs.remove(tab.id)
-                    val actions = recordingActions.remove(tab.id)?.toList().orEmpty()
-                    if (actions.isNotEmpty()) {
-                        val tasks = savedTasks(tab.id)
-                        tasks.add(SavedTask(System.currentTimeMillis(), name.text.toString().ifBlank { "Click task " + (tasks.size + 1) }, actions))
-                        saveTasks(tab.id, tasks)
-                        Toast.makeText(this, "Saved " + actions.size + " clicks", Toast.LENGTH_SHORT).show()
-                    } else Toast.makeText(this, "No webpage clicks recorded", Toast.LENGTH_SHORT).show()
-                }.show()
-        } else button("● START CLICK RECORDING", true) {
-            recordingActions[tab.id] = mutableListOf()
-            recordingTabs.add(tab.id)
-            installClickRecorder(tab.id)
-            Toast.makeText(this, "Recording clicks in TAB " + (tabs.indexOf(tab) + 1) + ". Close this panel and tap the webpage; text and passwords are not recorded.", Toast.LENGTH_LONG).show()
-            // Close the manager so the webpage can be used while recording.
-            dialog.dismiss()
-        }
-        outer.addView(record, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(6) })
-        val stop = button("STOP AUTCLICK", false) { stopTask(tab.id) }
-        outer.addView(stop, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(5) })
+        outer.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, dp(200)))
+        val dialog = AlertDialog.Builder(this).setTitle("GORU App-wide Autoclick").setView(outer).setNegativeButton("CLOSE", null).create()
+        outer.addView(button(if (recordingClicks) "STOP & SAVE SCRIPT" else "● START APP-WIDE RECORDING", true) {
+            if (recordingClicks) {
+                recordingClicks = false
+                GoruAccessibilityService.instance?.onRecordedTap = null
+                val name = EditText(this).apply { hint = "Script name"; setSingleLine(true) }
+                val interval = EditText(this).apply { hint = "Interval between taps (milliseconds)"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_NUMBER; setText("1000") }
+                val fields = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(4)) }
+                fields.addView(name, LinearLayout.LayoutParams(-1, dp(48)))
+                fields.addView(label("Delay after each tap: 500 = half a second; 2000 = 2 seconds.", 12, muted))
+                fields.addView(interval, LinearLayout.LayoutParams(-1, dp(48)))
+                AlertDialog.Builder(this).setTitle("Save autoclick script").setView(fields)
+                    .setNegativeButton("DISCARD") { _, _ -> recordingActions.clear(); lastRecordedClickAt = 0L }
+                    .setPositiveButton("SAVE") { _, _ ->
+                        val actions = recordingActions.toList()
+                        val delay = interval.text.toString().toLongOrNull()?.coerceIn(50L, 60000L) ?: 1000L
+                        recordingActions.clear()
+                        lastRecordedClickAt = 0L
+                        if (actions.isNotEmpty()) {
+                            val tasks = savedTasks()
+                            tasks.add(SavedTask(System.currentTimeMillis(), name.text.toString().ifBlank { "Autoclick script " + (tasks.size + 1) }, actions, delay))
+                            saveTasks(tasks)
+                            Toast.makeText(this, "Saved app-wide script with " + actions.size + " taps", Toast.LENGTH_SHORT).show()
+                        } else Toast.makeText(this, "No taps were recorded", Toast.LENGTH_SHORT).show()
+                    }.show()
+            } else {
+                if (GoruAccessibilityService.instance == null) {
+                    AlertDialog.Builder(this).setTitle("Accessibility permission required")
+                        .setMessage("Enable GORU WEB Autoclick to record taps across browser controls and webpages.")
+                        .setNegativeButton("CANCEL", null)
+                        .setPositiveButton("OPEN SETTINGS") { _, _ -> openAccessibilitySettings() }.show()
+                    return@button
+                }
+                recordingActions.clear(); lastRecordedClickAt = 0L; lastRecordedX = -1f; lastRecordedY = -1f
+                recordingClicks = true
+                GoruAccessibilityService.instance?.onRecordedTap = { x, y -> runOnUiThread { recordScreenTap(x, y) } }
+                tabs.forEach { installClickRecorder(it.id) }
+                Toast.makeText(this, "Recording app-wide taps. Use webpages and browser controls, then reopen AUTO to stop and save.", Toast.LENGTH_LONG).show()
+                dialog.dismiss()
+            }
+        }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
+        outer.addView(button("STOP AUTOCLICK", false) { stopTask(0) }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(5) })
         dialog.show()
     }
 
-    private fun openAccessibilitySettings() {
+private fun openAccessibilitySettings() {
         try {
             startActivity(android.content.Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         } catch (_: Exception) {
@@ -1152,92 +1210,71 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun replayTask(tabId: Int, task: SavedTask) {
-        if (task.actions.isEmpty()) { Toast.makeText(this, "This click task has no clicks", Toast.LENGTH_SHORT).show(); return }
+    private fun replayTask(task: SavedTask) {
+        if (task.actions.isEmpty()) { Toast.makeText(this, "This script has no taps", Toast.LENGTH_SHORT).show(); return }
         if (GoruAccessibilityService.instance == null) {
-            AlertDialog.Builder(this)
-                .setTitle("Accessibility permission required")
-                .setMessage("GORU WEB uses Android Accessibility to perform real screen taps. Enable “GORU WEB Autoclick” in Accessibility settings, then return to the app and press RUN again.")
+            AlertDialog.Builder(this).setTitle("Accessibility permission required")
+                .setMessage("Enable GORU WEB Autoclick in Android Accessibility settings before running this script.")
                 .setNegativeButton("CANCEL", null)
-                .setPositiveButton("OPEN SETTINGS") { _, _ -> openAccessibilitySettings() }
-                .show()
+                .setPositiveButton("OPEN SETTINGS") { _, _ -> openAccessibilitySettings() }.show()
             return
         }
-        runningTasks[tabId] = task
-        runningIndexes[tabId] = 0
-        taskRetries[tabId] = 0
-        Toast.makeText(this, "Physical autoclick: " + task.name, Toast.LENGTH_SHORT).show()
-        runTaskStep(tabId)
+        runningTasks[0] = task
+        runningIndexes[0] = 0
+        taskRetries[0] = 0
+        Toast.makeText(this, "Running app-wide script: " + task.name, Toast.LENGTH_SHORT).show()
+        runTaskStep(0)
     }
 
-    private fun runTaskStep(tabId: Int) {
-        taskCallbacks.remove(tabId)
-        val task = runningTasks[tabId] ?: return
-        val index = runningIndexes[tabId] ?: 0
+    private fun runTaskStep(taskId: Int) {
+        taskCallbacks.remove(taskId)
+        val task = runningTasks[taskId] ?: return
+        val index = runningIndexes[taskId] ?: 0
         if (index >= task.actions.size) {
-            runningTasks.remove(tabId); runningIndexes.remove(tabId); taskRetries.remove(tabId)
-            Toast.makeText(this, "Click task finished: " + task.name, Toast.LENGTH_SHORT).show()
+            runningTasks.remove(taskId); runningIndexes.remove(taskId); taskRetries.remove(taskId)
+            Toast.makeText(this, "Script finished: " + task.name, Toast.LENGTH_SHORT).show()
             return
         }
         val action = task.actions[index]
-        val web = tabs.firstOrNull { it.id == tabId }?.web
-        if (web == null) { stopTask(tabId); return }
-        val selector = JSONObject.quote(action.selector)
-        val value = JSONObject.quote(action.value)
-        val js = if (action.selector.matches(Regex("\\d+,-?\\d+,\\d+,\\d+"))) {
-            "(function(){try{var p=$selector.split(',').map(Number);var x=p[0],y=p[1],sx=p[2],sy=p[3];if(!Number.isFinite(x)||!Number.isFinite(y))return null;window.scrollTo(sx,sy);var e=document.elementFromPoint(x,y);if(!e)return null;e=e.closest('a,button,[role=button],input,label')||e;var r=e.getBoundingClientRect();if(!r.width||!r.height)return null;return {x:r.left+r.width/2,y:r.top+r.height/2};}catch(x){return null;}})()"
-        } else {
-            "(function(){try{var e=null;try{e=document.querySelector($selector);}catch(ignore){}if(!e && $value){var wanted=String($value).trim().toLowerCase();var nodes=Array.from(document.querySelectorAll('button,a,[role=button],input[type=button],input[type=submit],label'));e=nodes.find(n=>String(n.innerText||n.getAttribute('aria-label')||n.value||'').trim().replace(/\\s+/g,' ').toLowerCase()===wanted)||nodes.find(n=>wanted.length>2&&String(n.innerText||n.getAttribute('aria-label')||n.value||'').trim().toLowerCase().includes(wanted));}if(!e)return null;e.scrollIntoView({block:'center',inline:'center'});var r=e.getBoundingClientRect();if(!r.width||!r.height)return null;return {x:r.left+r.width/2,y:r.top+r.height/2};}catch(x){return null;}})()"
+        val parts = action.selector.split(",")
+        val x = parts.getOrNull(0)?.toFloatOrNull()
+        val y = parts.getOrNull(1)?.toFloatOrNull()
+        if (action.kind != "screen" || x == null || y == null) {
+            stopTask(taskId)
+            Toast.makeText(this, "This saved step is invalid. Please record the script again.", Toast.LENGTH_LONG).show()
+            return
         }
-        web.evaluateJavascript(js) { result ->
-            if (!runningTasks.containsKey(tabId)) return@evaluateJavascript
-            val point = try { if (result == null || result == "null") null else JSONObject(result) } catch (_: Exception) { null }
-            if (point == null) {
-                retryTaskStep(tabId, "Autoclick could not locate the recorded control. The webpage layout may have changed.")
-                return@evaluateJavascript
-            }
-            val service = GoruAccessibilityService.instance
-            if (service == null) {
-                stopTask(tabId)
-                AlertDialog.Builder(this)
-                    .setTitle("Accessibility service is off")
-                    .setMessage("Enable GORU WEB Autoclick in Android Accessibility settings to continue.")
-                    .setPositiveButton("OPEN SETTINGS") { _, _ -> openAccessibilitySettings() }
-                    .setNegativeButton("CANCEL", null)
-                    .show()
-                return@evaluateJavascript
-            }
-            val location = IntArray(2)
-            web.getLocationOnScreen(location)
-            val scale = web.scale
-            val screenX = location[0] + (point.optDouble("x") * scale).toFloat()
-            val screenY = location[1] + (point.optDouble("y") * scale).toFloat()
-            val accepted = service.tap(screenX, screenY) { completed ->
-                if (!runningTasks.containsKey(tabId)) return@tap
-                if (completed) {
-                    taskRetries[tabId] = 0
-                    runningIndexes[tabId] = index + 1
-                    scheduleTaskStep(tabId, 1200)
-                } else {
-                    retryTaskStep(tabId, "Android could not complete the screen tap.")
-                }
-            }
-            if (!accepted) retryTaskStep(tabId, "Android did not accept the accessibility tap.")
+        val service = GoruAccessibilityService.instance
+        if (service == null) {
+            stopTask(taskId)
+            AlertDialog.Builder(this).setTitle("Accessibility service is off")
+                .setMessage("Enable GORU WEB Autoclick in Android Accessibility settings to continue.")
+                .setPositiveButton("OPEN SETTINGS") { _, _ -> openAccessibilitySettings() }
+                .setNegativeButton("CANCEL", null).show()
+            return
         }
+        val accepted = service.tap(x, y) { completed ->
+            if (!runningTasks.containsKey(taskId)) return@tap
+            if (completed) {
+                taskRetries[taskId] = 0
+                runningIndexes[taskId] = index + 1
+                scheduleTaskStep(taskId, task.intervalMs)
+            } else retryTaskStep(taskId, "Android could not complete the screen tap.")
+        }
+        if (!accepted) retryTaskStep(taskId, "Android did not accept the accessibility tap.")
     }
 
-    private fun retryTaskStep(tabId: Int, message: String) {
-        val retries = (taskRetries[tabId] ?: 0) + 1
-        taskRetries[tabId] = retries
-        if (retries <= 15) {
-            scheduleTaskStep(tabId, 1000)
-        } else {
-            stopTask(tabId)
+    private fun retryTaskStep(taskId: Int, message: String) {
+        val retries = (taskRetries[taskId] ?: 0) + 1
+        taskRetries[taskId] = retries
+        if (retries <= 5) scheduleTaskStep(taskId, 500L)
+        else {
+            stopTask(taskId)
             Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun scheduleTaskStep(tabId: Int, delay: Long) {
+private fun scheduleTaskStep(tabId: Int, delay: Long) {
         taskCallbacks.remove(tabId)?.let { taskHandler.removeCallbacks(it) }
         val callback = Runnable { runTaskStep(tabId) }
         taskCallbacks[tabId] = callback
@@ -1249,7 +1286,7 @@ class MainActivity : Activity() {
         runningIndexes.remove(tabId)
         taskRetries.remove(tabId)
         taskCallbacks.remove(tabId)?.let { taskHandler.removeCallbacks(it) }
-        Toast.makeText(this, "Autoclick stopped for this tab", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "App-wide autoclick stopped", Toast.LENGTH_SHORT).show()
     }
 
     private fun navigate() {
