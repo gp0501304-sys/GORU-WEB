@@ -31,7 +31,7 @@ import org.json.JSONObject
 
 class MainActivity : Activity() {
     private data class TaskAction(val kind: String, val selector: String, val value: String = "", val delayMs: Long = 1000L)
-    private data class SavedTask(val id: Long, val name: String, val actions: List<TaskAction>, val intervalMs: Long = 1000L)
+    private data class SavedTask(val id: Long, val name: String, val actions: List<TaskAction>, val intervalMs: Long = 1000L, val textCondition: String = "", val imageCondition: String = "", val logic: String = "AND")
     private val taskHandler = Handler(Looper.getMainLooper())
     private val runningTasks = mutableMapOf<Int, SavedTask>()
     private val runningIndexes = mutableMapOf<Int, Int>()
@@ -1042,7 +1042,9 @@ class MainActivity : Activity() {
                         val a = acts.getJSONObject(j)
                         TaskAction(a.optString("kind", "screen"), a.optString("selector"), a.optString("value"), a.optLong("delayMs", 1000L))
                     }
-                    SavedTask(obj.optLong("id", i.toLong()), obj.optString("name", "Task " + (i + 1)), parsed, obj.optLong("intervalMs", 1000L).coerceIn(50L, 60000L))
+                    SavedTask(obj.optLong("id", i.toLong()), obj.optString("name", "Automation " + (i + 1)), parsed,
+                        obj.optLong("intervalMs", 1000L).coerceIn(100L, 60000L),
+                        obj.optString("textCondition", ""), obj.optString("imageCondition", ""), obj.optString("logic", "AND"))
                 }
             } catch (_: Exception) { mutableListOf() }
         }
@@ -1069,7 +1071,7 @@ class MainActivity : Activity() {
                             converted.add(TaskAction("screen", "$sx,$sy", "", 1000L))
                         }
                     }
-                    if (converted.isNotEmpty()) migrated.add(SavedTask(obj.optLong("id", System.currentTimeMillis()), obj.optString("name", "Imported tab task"), converted, 1000L))
+                    if (converted.isNotEmpty()) migrated.add(SavedTask(obj.optLong("id", System.currentTimeMillis()), obj.optString("name", "Imported automation"), converted, 1000L))
                 }
             } catch (_: Exception) { }
         }
@@ -1082,90 +1084,117 @@ class MainActivity : Activity() {
         tasks.forEach { task ->
             val acts = JSONArray()
             task.actions.forEach { a -> acts.put(JSONObject().put("kind", a.kind).put("selector", a.selector).put("value", a.value).put("delayMs", a.delayMs)) }
-            arr.put(JSONObject().put("id", task.id).put("name", task.name).put("intervalMs", task.intervalMs).put("actions", acts))
+            arr.put(JSONObject().put("id", task.id).put("name", task.name).put("intervalMs", task.intervalMs)
+                .put("textCondition", task.textCondition).put("imageCondition", task.imageCondition).put("logic", task.logic).put("actions", acts))
         }
         getSharedPreferences("browser", MODE_PRIVATE).edit().putString("autoclick_point_sequences", arr.toString()).apply()
     }
 
     private fun showClickManager() {
-        val points = mutableListOf<TaskAction>()
+        val steps = mutableListOf<TaskAction>()
+        var editingId: Long? = null
+        var logicValue = "AND"
         val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
-        outer.addView(label("MULTI-POINT • APP-WIDE AUTOCLICK", 12, muted, true), LinearLayout.LayoutParams(-1, dp(34)))
-        outer.addView(button("ENABLE ACCESSIBILITY PERMISSION", false) { openAccessibilitySettings() },
-            LinearLayout.LayoutParams(-1, dp(40)).apply { bottomMargin = dp(8) })
-        val name = EditText(this).apply { hint = "Sequence name"; setSingleLine(true); setTextColor(ink) }
-        outer.addView(name, LinearLayout.LayoutParams(-1, dp(46)))
+        outer.addView(label("AUTOMATION STUDIO • RUNS ACROSS THE APP", 12, muted, true), LinearLayout.LayoutParams(-1, dp(30)))
+        outer.addView(button("ENABLE ANDROID ACCESSIBILITY", false) { openAccessibilitySettings() }, LinearLayout.LayoutParams(-1, dp(40)).apply { bottomMargin = dp(6) })
+        val name = EditText(this).apply { hint = "Automation name"; setSingleLine(true); setTextColor(ink) }
+        outer.addView(name, LinearLayout.LayoutParams(-1, dp(44)))
+        val textCondition = EditText(this).apply { hint = "Run when webpage contains this text (optional)"; setSingleLine(true); setTextColor(ink) }
+        outer.addView(textCondition, LinearLayout.LayoutParams(-1, dp(44)))
+        val imageCondition = EditText(this).apply { hint = "Run when image alt text or URL contains (optional)"; setSingleLine(true); setTextColor(ink) }
+        outer.addView(imageCondition, LinearLayout.LayoutParams(-1, dp(44)))
+        val conditionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val logicButton = button("MATCH: AND", false) {
+            logicValue = if (logicValue == "AND") "OR" else "AND"
+            logicButtonLabel(logicButton, logicValue)
+        }
+        conditionRow.addView(logicButton, LinearLayout.LayoutParams(dp(112), dp(38)))
+        conditionRow.addView(label("Both conditions must match (AND), or either (OR).", 10, muted), LinearLayout.LayoutParams(0, dp(38), 1f).apply { leftMargin = dp(7) })
+        outer.addView(conditionRow)
         val interval = EditText(this).apply {
-            hint = "Interval between points (milliseconds)"
+            hint = "Detection / action interval (ms)"
             inputType = android.text.InputType.TYPE_CLASS_NUMBER
             setSingleLine(true); setText("1000"); setTextColor(ink)
         }
-        outer.addView(interval, LinearLayout.LayoutParams(-1, dp(46)))
-        outer.addView(label("Add screen locations in order. The sequence repeats until stopped. Minimum interval: 50 ms.", 12, muted),
+        outer.addView(interval, LinearLayout.LayoutParams(-1, dp(44)))
+        outer.addView(label("A condition is checked on the active webpage. Leave both condition fields blank to repeat actions continuously.", 11, muted),
             LinearLayout.LayoutParams(-1, dp(42)))
-        val pointList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        fun renderPoints() {
-            pointList.removeAllViews()
-            if (points.isEmpty()) pointList.addView(label("No points added yet.", 13, muted), LinearLayout.LayoutParams(-1, dp(36)))
-            points.forEachIndexed { index, action ->
-                val p = action.selector.split(",")
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(7), dp(3), dp(5), dp(3)); background = rounded(pale, 9)
+        val stepList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun renderSteps() {
+            stepList.removeAllViews()
+            if (steps.isEmpty()) stepList.addView(label("No actions added yet.", 12, muted), LinearLayout.LayoutParams(-1, dp(32)))
+            steps.forEachIndexed { index, action ->
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), dp(3), dp(4), dp(3)); background = rounded(pale, 9) }
+                val title = if (action.kind == "scroll") "SCROLL ${action.value.uppercase()} • ${action.selector}" else {
+                    val p = action.selector.split(","); "TAP ${index + 1} • X:${p.getOrNull(0)} Y:${p.getOrNull(1)}"
                 }
-                row.addView(label("POINT ${index + 1}   X:${p[0]}  Y:${p[1]}", 12, ink, true), LinearLayout.LayoutParams(0, dp(38), 1f))
-                row.addView(button("↑", false) {
-                    if (index > 0) { val item = points.removeAt(index); points.add(index - 1, item); renderPoints() }
-                }, LinearLayout.LayoutParams(dp(38), dp(34)))
-                row.addView(button("↓", false) {
-                    if (index < points.lastIndex) { val item = points.removeAt(index); points.add(index + 1, item); renderPoints() }
-                }, LinearLayout.LayoutParams(dp(38), dp(34)))
-                row.addView(button("×", false) { points.removeAt(index); renderPoints() }, LinearLayout.LayoutParams(dp(38), dp(34)))
-                pointList.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
+                row.addView(label(title, 11, ink, true), LinearLayout.LayoutParams(0, dp(36), 1f))
+                row.addView(button("↑", false) { if (index > 0) { val a = steps.removeAt(index); steps.add(index - 1, a); renderSteps() } }, LinearLayout.LayoutParams(dp(34), dp(32)))
+                row.addView(button("↓", false) { if (index < steps.lastIndex) { val a = steps.removeAt(index); steps.add(index + 1, a); renderSteps() } }, LinearLayout.LayoutParams(dp(34), dp(32)))
+                row.addView(button("×", false) { steps.removeAt(index); renderSteps() }, LinearLayout.LayoutParams(dp(34), dp(32)))
+                stepList.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
             }
         }
-        renderPoints()
-        outer.addView(ScrollView(this).apply { addView(pointList) }, LinearLayout.LayoutParams(-1, dp(140)))
-        outer.addView(button("+ ADD SCREEN POINT", true) {
-            if (points.size >= 100) Toast.makeText(this, "Maximum 100 points per sequence", Toast.LENGTH_SHORT).show()
-            else pickScreenPoint { x, y -> points.add(TaskAction("screen", "${x.toInt()},${y.toInt()}")); renderPoints() }
-        }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        renderSteps()
+        outer.addView(ScrollView(this).apply { addView(stepList) }, LinearLayout.LayoutParams(-1, dp(118)))
+        val addRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        addRow.addView(button("+ ADD TAP POINT", true) {
+            if (steps.size >= 100) Toast.makeText(this, "Maximum 100 actions", Toast.LENGTH_SHORT).show()
+            else pickScreenPoint { x, y -> steps.add(TaskAction("screen", "${x.toInt()},${y.toInt()}")); renderSteps() }
+        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
+        addRow.addView(button("+ SCROLL", false) {
+            val options = arrayOf("Scroll down", "Scroll up")
+            AlertDialog.Builder(this).setTitle("Add webpage scroll").setItems(options) { _, which ->
+                val x = resources.displayMetrics.widthPixels / 2f
+                val y = (resources.displayMetrics.heightPixels * 0.65f)
+                steps.add(TaskAction("scroll", "${x.toInt()},${y.toInt()}", if (which == 0) "down" else "up"))
+                renderSteps()
+            }.show()
+        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
+        outer.addView(addRow)
+        val savedList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun renderSaved() {
-            list.removeAllViews()
+            savedList.removeAllViews()
             val tasks = savedTasks()
-            if (tasks.isEmpty()) list.addView(label("No saved sequences yet.", 13, muted))
+            if (tasks.isEmpty()) savedList.addView(label("No saved automations yet.", 12, muted))
             tasks.forEach { task ->
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(5), dp(5), dp(5), dp(5)); background = rounded(pale, 9)
-                }
-                row.addView(label(task.name + " • " + task.actions.size + " points • " + task.intervalMs + " ms", 11, ink, true),
-                    LinearLayout.LayoutParams(0, dp(40), 1f))
-                row.addView(button("RUN", true) { replayTask(task) }, LinearLayout.LayoutParams(dp(54), dp(36)))
-                row.addView(button("×", false) {
-                    saveTasks(savedTasks().filterNot { it.id == task.id }); renderSaved()
-                }, LinearLayout.LayoutParams(dp(38), dp(36)))
-                list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(5), dp(4), dp(5), dp(4)); background = rounded(pale, 9) }
+                row.addView(label(task.name + " • " + task.actions.size + " actions", 10, ink, true), LinearLayout.LayoutParams(0, dp(36), 1f))
+                row.addView(button("EDIT", false) {
+                    editingId = task.id
+                    name.setText(task.name); textCondition.setText(task.textCondition); imageCondition.setText(task.imageCondition)
+                    logicValue = task.logic; logicButtonLabel(logicButton, logicValue); interval.setText(task.intervalMs.toString())
+                    steps.clear(); steps.addAll(task.actions); renderSteps()
+                }, LinearLayout.LayoutParams(dp(48), dp(32)))
+                row.addView(button("RUN", true) { replayTask(task) }, LinearLayout.LayoutParams(dp(48), dp(32)))
+                row.addView(button("×", false) { saveTasks(savedTasks().filterNot { it.id == task.id }); renderSaved() }, LinearLayout.LayoutParams(dp(32), dp(32)))
+                savedList.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
             }
         }
-        outer.addView(label("SAVED SEQUENCES", 11, muted, true), LinearLayout.LayoutParams(-1, dp(28)))
+        outer.addView(label("SAVED AUTOMATIONS", 11, muted, true), LinearLayout.LayoutParams(-1, dp(27)))
         renderSaved()
-        outer.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, dp(120)))
-        val dialog = AlertDialog.Builder(this).setTitle("GORU Multi-point Autoclick")
-            .setView(outer).setNegativeButton("CLOSE", null).create()
-        outer.addView(button("SAVE POINT SEQUENCE", true) {
-            if (points.isEmpty()) { Toast.makeText(this, "Add at least one screen point", Toast.LENGTH_SHORT).show(); return@button }
-            val delay = interval.text.toString().toLongOrNull()?.coerceIn(50L, 60000L) ?: 1000L
+        outer.addView(ScrollView(this).apply { addView(savedList) }, LinearLayout.LayoutParams(-1, dp(112)))
+        val dialog = AlertDialog.Builder(this).setTitle("GORU Automation Studio").setView(outer).setNegativeButton("CLOSE", null).create()
+        outer.addView(button("SAVE AUTOMATION", true) {
+            if (steps.isEmpty()) { Toast.makeText(this, "Add at least one action", Toast.LENGTH_SHORT).show(); return@button }
+            val delay = interval.text.toString().toLongOrNull()?.coerceIn(100L, 60000L) ?: 1000L
+            val taskId = editingId ?: System.currentTimeMillis()
+            val task = SavedTask(taskId, name.text.toString().ifBlank { "Automation ${savedTasks().size + 1}" }, steps.toList(), delay,
+                textCondition.text.toString().trim(), imageCondition.text.toString().trim(), logicValue)
             val tasks = savedTasks()
-            tasks.add(SavedTask(System.currentTimeMillis(), name.text.toString().ifBlank { "Sequence ${tasks.size + 1}" }, points.toList(), delay))
+            val existing = tasks.indexOfFirst { it.id == taskId }
+            if (existing >= 0) tasks[existing] = task else tasks.add(task)
             saveTasks(tasks)
-            Toast.makeText(this, "Saved ${points.size} points • ${delay} ms interval", Toast.LENGTH_SHORT).show()
-            dialog.dismiss()
-            showClickManager()
-        }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(7) })
-        outer.addView(button("STOP AUTOCLICK", false) { stopTask(0) }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(5) })
+            Toast.makeText(this, "Automation saved", Toast.LENGTH_SHORT).show()
+            editingId = null; steps.clear(); name.setText(""); textCondition.setText(""); imageCondition.setText(""); interval.setText("1000")
+            renderSteps(); renderSaved()
+        }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
+        outer.addView(button("STOP AUTOMATION", false) { stopTask(0) }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(5) })
         dialog.show()
+    }
+
+    private fun logicButtonLabel(button: TextView, logic: String) {
+        button.text = "MATCH: " + logic
     }
 
     private fun pickScreenPoint(onPicked: (Float, Float) -> Unit) {
@@ -1195,10 +1224,10 @@ private fun openAccessibilitySettings() {
     }
 
     private fun replayTask(task: SavedTask) {
-        if (task.actions.isEmpty()) { Toast.makeText(this, "This script has no taps", Toast.LENGTH_SHORT).show(); return }
+        if (task.actions.isEmpty()) { Toast.makeText(this, "This automation has no actions", Toast.LENGTH_SHORT).show(); return }
         if (GoruAccessibilityService.instance == null) {
             AlertDialog.Builder(this).setTitle("Accessibility permission required")
-                .setMessage("Enable GORU WEB Autoclick in Android Accessibility settings before running this sequence.")
+                .setMessage("Enable GORU WEB Autoclick in Android Accessibility settings before running this automation.")
                 .setNegativeButton("CANCEL", null)
                 .setPositiveButton("OPEN SETTINGS") { _, _ -> openAccessibilitySettings() }.show()
             return
@@ -1206,8 +1235,31 @@ private fun openAccessibilitySettings() {
         runningTasks[0] = task
         runningIndexes[0] = 0
         taskRetries[0] = 0
-        Toast.makeText(this, "Running app-wide script: " + task.name, Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Running automation: " + task.name, Toast.LENGTH_SHORT).show()
         runTaskStep(0)
+    }
+
+    private fun checkTaskConditions(task: SavedTask, callback: (Boolean) -> Unit) {
+        val textNeedle = task.textCondition.trim().lowercase()
+        val imageNeedle = task.imageCondition.trim().lowercase()
+        if (textNeedle.isEmpty() && imageNeedle.isEmpty()) { callback(true); return }
+        val web = currentWeb()
+        if (web == null) { callback(false); return }
+        val js = "(function(){var body=(document.body&&document.body.innerText||'').toLowerCase();var imgs=Array.from(document.images||[]).map(function(i){return ((i.alt||'')+' '+(i.src||'')).toLowerCase();});return JSON.stringify({text:body.includes(${JSONObject.quote(textNeedle)}),image:imgs.some(function(v){return v.includes(${JSONObject.quote(imageNeedle)});})});})()"
+        web.evaluateJavascript(js) { raw ->
+            try {
+                val decoded = org.json.JSONTokener(raw ?: "{}").nextValue() as? String ?: "{}"
+                val result = JSONObject(decoded)
+                val hasText = textNeedle.isNotEmpty()
+                val hasImage = imageNeedle.isNotEmpty()
+                val textMatch = !hasText || result.optBoolean("text")
+                val imageMatch = !hasImage || result.optBoolean("image")
+                callback(if (hasText && hasImage) {
+                    if (task.logic == "OR") result.optBoolean("text") || result.optBoolean("image")
+                    else textMatch && imageMatch
+                } else if (hasText) result.optBoolean("text") else result.optBoolean("image"))
+            } catch (_: Exception) { callback(false) }
+        }
     }
 
     private fun runTaskStep(taskId: Int) {
@@ -1219,13 +1271,23 @@ private fun openAccessibilitySettings() {
             scheduleTaskStep(taskId, task.intervalMs)
             return
         }
+        if (index == 0 && (task.textCondition.isNotBlank() || task.imageCondition.isNotBlank())) {
+            checkTaskConditions(task) { matched ->
+                if (!runningTasks.containsKey(taskId)) return@checkTaskConditions
+                if (matched) performTaskAction(taskId, task, index)
+                else scheduleTaskStep(taskId, task.intervalMs)
+            }
+        } else performTaskAction(taskId, task, index)
+    }
+
+    private fun performTaskAction(taskId: Int, task: SavedTask, index: Int) {
         val action = task.actions[index]
         val parts = action.selector.split(",")
         val x = parts.getOrNull(0)?.toFloatOrNull()
         val y = parts.getOrNull(1)?.toFloatOrNull()
-        if (action.kind != "screen" || x == null || y == null) {
+        if (x == null || y == null || (action.kind != "screen" && action.kind != "scroll")) {
             stopTask(taskId)
-            Toast.makeText(this, "This sequence contains an invalid screen point.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "This automation contains an invalid action.", Toast.LENGTH_LONG).show()
             return
         }
         val service = GoruAccessibilityService.instance
@@ -1237,7 +1299,17 @@ private fun openAccessibilitySettings() {
                 .setNegativeButton("CANCEL", null).show()
             return
         }
-        val accepted = service.tap(x, y) { completed ->
+        val completion: (Boolean) -> Unit = { completed ->
+            if (!runningTasks.containsKey(taskId)) return@let
+        }
+        val accepted = if (action.kind == "scroll") service.swipe(x, y, action.value) { completed ->
+            if (!runningTasks.containsKey(taskId)) return@swipe
+            if (completed) {
+                taskRetries[taskId] = 0
+                runningIndexes[taskId] = index + 1
+                scheduleTaskStep(taskId, task.intervalMs)
+            } else retryTaskStep(taskId, "Android could not complete the scroll action.")
+        } else service.tap(x, y) { completed ->
             if (!runningTasks.containsKey(taskId)) return@tap
             if (completed) {
                 taskRetries[taskId] = 0
@@ -1245,7 +1317,7 @@ private fun openAccessibilitySettings() {
                 scheduleTaskStep(taskId, task.intervalMs)
             } else retryTaskStep(taskId, "Android could not complete the screen tap.")
         }
-        if (!accepted) retryTaskStep(taskId, "Android did not accept the accessibility tap.")
+        if (!accepted) retryTaskStep(taskId, "Android did not accept the accessibility action.")
     }
 
     private fun retryTaskStep(taskId: Int, message: String) {
@@ -1258,7 +1330,7 @@ private fun openAccessibilitySettings() {
         }
     }
 
-private fun scheduleTaskStep(tabId: Int, delay: Long) {
+    private fun scheduleTaskStep(tabId: Int, delay: Long) {
         taskCallbacks.remove(tabId)?.let { taskHandler.removeCallbacks(it) }
         val callback = Runnable { runTaskStep(tabId) }
         taskCallbacks[tabId] = callback
@@ -1270,7 +1342,7 @@ private fun scheduleTaskStep(tabId: Int, delay: Long) {
         runningIndexes.remove(tabId)
         taskRetries.remove(tabId)
         taskCallbacks.remove(tabId)?.let { taskHandler.removeCallbacks(it) }
-        Toast.makeText(this, "App-wide autoclick stopped", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Automation stopped", Toast.LENGTH_SHORT).show()
     }
 
     private fun navigate() {
