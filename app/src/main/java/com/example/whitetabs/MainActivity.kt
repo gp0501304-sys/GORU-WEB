@@ -1031,7 +1031,7 @@ class MainActivity : Activity() {
 
     private fun savedTasks(): MutableList<SavedTask> {
         val prefs = getSharedPreferences("browser", MODE_PRIVATE)
-        val raw = prefs.getString("automation_scenarios_global", prefs.getString("autoclick_point_sequences", null))
+        val raw = prefs.getString("automation_scenarios_tab_" + activeId, prefs.getString("autoclick_point_sequences", null))
         if (raw != null) {
             return try {
                 val arr = JSONArray(raw)
@@ -1087,7 +1087,7 @@ class MainActivity : Activity() {
             arr.put(JSONObject().put("id", task.id).put("name", task.name).put("intervalMs", task.intervalMs)
                 .put("textCondition", task.textCondition).put("imageCondition", task.imageCondition).put("logic", task.logic).put("actions", acts))
         }
-        getSharedPreferences("browser", MODE_PRIVATE).edit().putString("automation_scenarios_global", arr.toString()).apply()
+        getSharedPreferences("browser", MODE_PRIVATE).edit().putString("automation_scenarios_tab_" + activeId, arr.toString()).apply()
     }
 
     private fun showClickManager() {
@@ -1095,7 +1095,7 @@ class MainActivity : Activity() {
         var editingId: Long? = null
         var logicValue = "AND"
         val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
-        outer.addView(label("AUTOMATION STUDIO • ALL TABS & APP SCREENS", 12, muted, true), LinearLayout.LayoutParams(-1, dp(30)))
+        outer.addView(label("AUTOMATION STUDIO • THIS TAB + ALL APP SCREENS", 12, muted, true), LinearLayout.LayoutParams(-1, dp(30)))
         outer.addView(button("ENABLE ANDROID ACCESSIBILITY", false) { openAccessibilitySettings() }, LinearLayout.LayoutParams(-1, dp(40)).apply { bottomMargin = dp(6) })
         val name = EditText(this).apply { hint = "Automation name"; setSingleLine(true); setTextColor(ink) }
         outer.addView(name, LinearLayout.LayoutParams(-1, dp(44)))
