@@ -1263,6 +1263,70 @@ class MainActivity : Activity() {
                 setOnClickListener { action() }
             }, LinearLayout.LayoutParams(dp(46), dp(48)).apply { bottomMargin = dp(5) })
         }
+        var toolbarParams: FrameLayout.LayoutParams? = null
+        var restoreButton: TextView? = null
+        fun makeDraggable(view: View, params: FrameLayout.LayoutParams, onClick: (() -> Unit)? = null) {
+            var downX = 0f
+            var downY = 0f
+            var startLeft = 0
+            var startTop = 0
+            var dragged = false
+            view.setOnTouchListener { _, event ->
+                when (event.action) {
+                    android.view.MotionEvent.ACTION_DOWN -> {
+                        downX = event.rawX; downY = event.rawY
+                        startLeft = params.leftMargin; startTop = params.topMargin
+                        dragged = false
+                        true
+                    }
+                    android.view.MotionEvent.ACTION_MOVE -> {
+                        val dx = (event.rawX - downX).toInt()
+                        val dy = (event.rawY - downY).toInt()
+                        if (kotlin.math.abs(dx) > dp(4) || kotlin.math.abs(dy) > dp(4)) dragged = true
+                        if (dragged) {
+                            val maxX = (root.width - view.width).coerceAtLeast(0)
+                            val maxY = (root.height - view.height).coerceAtLeast(0)
+                            params.leftMargin = (startLeft + dx).coerceIn(0, maxX)
+                            params.topMargin = (startTop + dy).coerceIn(0, maxY)
+                            root.updateViewLayout(view, params)
+                        }
+                        true
+                    }
+                    android.view.MotionEvent.ACTION_UP -> {
+                        if (!dragged) onClick?.invoke()
+                        true
+                    }
+                    else -> true
+                }
+            }
+        }
+        fun showControllerAgain() {
+            restoreButton?.let { root.removeView(it) }
+            restoreButton = null
+            toolbar.visibility = View.VISIBLE
+            if (!runningTasks.containsKey(0)) markers.forEach { it.visibility = View.VISIBLE }
+        }
+        fun hideController() {
+            toolbar.visibility = View.GONE
+            markers.forEach { it.visibility = View.GONE }
+            if (restoreButton != null) return
+            val mini = TextView(this).apply {
+                text = "↗"
+                textSize = 25f
+                gravity = Gravity.CENTER
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply { setColor(0xEE087ED1.toInt()); cornerRadius = dp(28).toFloat() }
+                elevation = dp(18).toFloat()
+                contentDescription = "Show autoclick controller"
+            }
+            val miniParams = FrameLayout.LayoutParams(dp(56), dp(56), Gravity.TOP or Gravity.LEFT).apply {
+                leftMargin = dp(8); topMargin = dp(120)
+            }
+            makeDraggable(mini, miniParams) { showControllerAgain() }
+            root.addView(mini, miniParams)
+            restoreButton = mini
+        }
         lateinit var addPoint: () -> Unit
         fun refreshMarkers() {
             markers.forEach { root.removeView(it) }
@@ -1316,7 +1380,16 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Point ${points.size} added", Toast.LENGTH_SHORT).show()
             }
         }
+        val dragHandle = TextView(this).apply {
+            text = "⠿  MOVE"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFB8C8DF.toInt())
+            contentDescription = "Drag to move autoclick controller"
+        }
+        toolbar.addView(dragHandle, LinearLayout.LayoutParams(dp(46), dp(32)).apply { bottomMargin = dp(4) })
         control("+", 0xFF087ED1.toInt()) { addPoint() }
+        control("–", 0xFF546E7A.toInt()) { hideController() }
         control("▶", 0xFF087F43.toInt()) {
             if (points.isEmpty()) { Toast.makeText(this, "Add at least one point", Toast.LENGTH_SHORT).show(); return@control }
             if (GoruAccessibilityService.instance == null) {
@@ -1354,11 +1427,15 @@ class MainActivity : Activity() {
         control("×", 0xFF596273.toInt()) {
             stopTask(0)
             markers.forEach { root.removeView(it) }
+            restoreButton?.let { root.removeView(it) }
             root.removeView(toolbar)
         }
-        root.addView(toolbar, FrameLayout.LayoutParams(dp(56), -2, Gravity.LEFT or Gravity.CENTER_VERTICAL).apply {
+        toolbarParams = FrameLayout.LayoutParams(dp(56), -2, Gravity.LEFT or Gravity.CENTER_VERTICAL).apply {
             leftMargin = dp(2)
-        })
+        }
+        root.addView(toolbar, toolbarParams)
+        makeDraggable(toolbar, toolbarParams!!)
+        makeDraggable(dragHandle, toolbarParams!!)
         Toast.makeText(this, "Tap + to add points. Tap a numbered point to set its interval.", Toast.LENGTH_LONG).show()
     }
 
