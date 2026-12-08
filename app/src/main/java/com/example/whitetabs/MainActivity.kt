@@ -277,7 +277,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.rgb(20, 160, 120))
+                setColor(accent)
                 setStroke(dp(2), Color.WHITE)
             }
             elevation = dp(8).toFloat()
@@ -1031,7 +1031,7 @@ class MainActivity : Activity() {
 
     private fun savedTasks(): MutableList<SavedTask> {
         val prefs = getSharedPreferences("browser", MODE_PRIVATE)
-        val raw = prefs.getString("autoclick_point_sequences", null)
+        val raw = prefs.getString("automation_scenarios_tab_" + activeId, prefs.getString("autoclick_point_sequences", null))
         if (raw != null) {
             return try {
                 val arr = JSONArray(raw)
@@ -1087,7 +1087,7 @@ class MainActivity : Activity() {
             arr.put(JSONObject().put("id", task.id).put("name", task.name).put("intervalMs", task.intervalMs)
                 .put("textCondition", task.textCondition).put("imageCondition", task.imageCondition).put("logic", task.logic).put("actions", acts))
         }
-        getSharedPreferences("browser", MODE_PRIVATE).edit().putString("autoclick_point_sequences", arr.toString()).apply()
+        getSharedPreferences("browser", MODE_PRIVATE).edit().putString("automation_scenarios_tab_" + activeId, arr.toString()).apply()
     }
 
     private fun showClickManager() {
