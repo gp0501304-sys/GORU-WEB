@@ -33,11 +33,6 @@ class MainActivity : Activity() {
     private data class TaskAction(val kind: String, val selector: String, val value: String = "", val delayMs: Long = 1000L)
     private data class SavedTask(val id: Long, val name: String, val actions: List<TaskAction>, val intervalMs: Long = 1000L)
     private val taskHandler = Handler(Looper.getMainLooper())
-    private var recordingClicks = false
-    private val recordingActions = mutableListOf<TaskAction>()
-    private var lastRecordedClickAt = 0L
-    private var lastRecordedX = -1f
-    private var lastRecordedY = -1f
     private val runningTasks = mutableMapOf<Int, SavedTask>()
     private val runningIndexes = mutableMapOf<Int, Int>()
     private val taskCallbacks = mutableMapOf<Int, Runnable>()
@@ -286,7 +281,7 @@ class MainActivity : Activity() {
                 setStroke(dp(2), Color.WHITE)
             }
             elevation = dp(8).toFloat()
-            contentDescription = "Open autoclick and click task manager"
+            contentDescription = "Open multi-point autoclick"
             setOnClickListener { showClickManager() }
         }
         // Autoclick shortcut sits immediately above CONTACT in the right-side floating stack.
@@ -1036,38 +1031,9 @@ class MainActivity : Activity() {
             .setNegativeButton("DONE", null).show()
     }
 
-    inner class ClickBridge(private val tabId: Int) {
-        @JavascriptInterface
-        fun record(kind: String, selector: String, value: String) {
-            if (!recordingClicks || kind != "click" || selector.length > 1500) return
-            val parts = selector.split(",")
-            if (parts.size < 2) return
-            val x = parts[0].toFloatOrNull() ?: return
-            val y = parts[1].toFloatOrNull() ?: return
-            runOnUiThread {
-                if (!recordingClicks) return@runOnUiThread
-                val web = tabs.firstOrNull { it.id == tabId }?.web ?: return@runOnUiThread
-                val location = IntArray(2)
-                web.getLocationOnScreen(location)
-                recordScreenTap(location[0] + x * web.scale, location[1] + y * web.scale)
-            }
-        }
-    }
-
-    private fun recordScreenTap(x: Float, y: Float) {
-        if (!recordingClicks || recordingActions.size >= 500) return
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (now - lastRecordedClickAt < 280 && kotlin.math.abs(x - lastRecordedX) < dp(24) && kotlin.math.abs(y - lastRecordedY) < dp(24)) return
-        val delay = if (lastRecordedClickAt == 0L) 0L else (now - lastRecordedClickAt).coerceAtLeast(0L)
-        recordingActions.add(TaskAction("screen", "${x.toInt()},${y.toInt()}", "", delay))
-        lastRecordedClickAt = now
-        lastRecordedX = x
-        lastRecordedY = y
-    }
-
     private fun savedTasks(): MutableList<SavedTask> {
         val prefs = getSharedPreferences("browser", MODE_PRIVATE)
-        val raw = prefs.getString("autoclick_tasks_global", null)
+        val raw = prefs.getString("autoclick_point_sequences", null)
         if (raw != null) {
             return try {
                 val arr = JSONArray(raw)
@@ -1120,86 +1086,106 @@ class MainActivity : Activity() {
             task.actions.forEach { a -> acts.put(JSONObject().put("kind", a.kind).put("selector", a.selector).put("value", a.value).put("delayMs", a.delayMs)) }
             arr.put(JSONObject().put("id", task.id).put("name", task.name).put("intervalMs", task.intervalMs).put("actions", acts))
         }
-        getSharedPreferences("browser", MODE_PRIVATE).edit().putString("autoclick_tasks_global", arr.toString()).apply()
-    }
-
-    private fun installClickRecorder(tabId: Int) {
-        val js = """
-            (function(){
-              if(window.__goruClickRecorder) return;
-              window.__goruClickRecorder=true;
-              document.addEventListener('click',function(e){
-                if(!e.target) return;
-                var point=[Math.round(e.clientX),Math.round(e.clientY),Math.round(window.scrollX),Math.round(window.scrollY)].join(',');
-                window.GoruClickBridge.record('click',point,'');
-              },true);
-            })();
-        """.trimIndent()
-        tabs.firstOrNull { it.id == tabId }?.web?.evaluateJavascript(js, null)
+        getSharedPreferences("browser", MODE_PRIVATE).edit().putString("autoclick_point_sequences", arr.toString()).apply()
     }
 
     private fun showClickManager() {
+        val points = mutableListOf<TaskAction>()
         val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
-        outer.addView(label("APP-WIDE SCRIPTS • Accessibility " + if (GoruAccessibilityService.instance != null) "ON" else "OFF", 12, muted, true), LinearLayout.LayoutParams(-1, dp(38)))
-        outer.addView(button("ENABLE ACCESSIBILITY PERMISSION", false) { openAccessibilitySettings() }, LinearLayout.LayoutParams(-1, dp(40)).apply { bottomMargin = dp(6) })
+        outer.addView(label("MULTI-POINT • APP-WIDE AUTOCLICK", 12, muted, true), LinearLayout.LayoutParams(-1, dp(34)))
+        outer.addView(button("ENABLE ACCESSIBILITY PERMISSION", false) { openAccessibilitySettings() },
+            LinearLayout.LayoutParams(-1, dp(40)).apply { bottomMargin = dp(8) })
+        val name = EditText(this).apply { hint = "Sequence name"; setSingleLine(true); setTextColor(ink) }
+        outer.addView(name, LinearLayout.LayoutParams(-1, dp(46)))
+        val interval = EditText(this).apply {
+            hint = "Interval between points (milliseconds)"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setSingleLine(true); setText("1000"); setTextColor(ink)
+        }
+        outer.addView(interval, LinearLayout.LayoutParams(-1, dp(46)))
+        outer.addView(label("Add screen locations in order. The sequence repeats until stopped. Minimum interval: 50 ms.", 12, muted),
+            LinearLayout.LayoutParams(-1, dp(42)))
+        val pointList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun renderPoints() {
+            pointList.removeAllViews()
+            if (points.isEmpty()) pointList.addView(label("No points added yet.", 13, muted), LinearLayout.LayoutParams(-1, dp(36)))
+            points.forEachIndexed { index, action ->
+                val p = action.selector.split(",")
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(7), dp(3), dp(5), dp(3)); background = rounded(pale, 9)
+                }
+                row.addView(label("POINT \${index + 1}   X:\${p[0]}  Y:\${p[1]}", 12, ink, true), LinearLayout.LayoutParams(0, dp(38), 1f))
+                row.addView(button("↑", false) {
+                    if (index > 0) { val item = points.removeAt(index); points.add(index - 1, item); renderPoints() }
+                }, LinearLayout.LayoutParams(dp(38), dp(34)))
+                row.addView(button("↓", false) {
+                    if (index < points.lastIndex) { val item = points.removeAt(index); points.add(index + 1, item); renderPoints() }
+                }, LinearLayout.LayoutParams(dp(38), dp(34)))
+                row.addView(button("×", false) { points.removeAt(index); renderPoints() }, LinearLayout.LayoutParams(dp(38), dp(34)))
+                pointList.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
+            }
+        }
+        renderPoints()
+        outer.addView(ScrollView(this).apply { addView(pointList) }, LinearLayout.LayoutParams(-1, dp(140)))
+        outer.addView(button("+ ADD SCREEN POINT", true) {
+            if (points.size >= 100) Toast.makeText(this, "Maximum 100 points per sequence", Toast.LENGTH_SHORT).show()
+            else pickScreenPoint { x, y -> points.add(TaskAction("screen", "\${x.toInt()},\${y.toInt()}")); renderPoints() }
+        }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        fun render() {
+        fun renderSaved() {
             list.removeAllViews()
             val tasks = savedTasks()
-            if (tasks.isEmpty()) list.addView(label("No saved scripts yet. Start recording to create an app-wide script.", 13, muted))
+            if (tasks.isEmpty()) list.addView(label("No saved sequences yet.", 13, muted))
             tasks.forEach { task ->
-                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(5), dp(5), dp(5), dp(5)); background = rounded(pale, 9) }
-                row.addView(label(task.name + " • " + task.actions.size + " taps • " + task.intervalMs + " ms", 11, ink, true), LinearLayout.LayoutParams(0, dp(40), 1f))
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(5), dp(5), dp(5), dp(5)); background = rounded(pale, 9)
+                }
+                row.addView(label(task.name + " • " + task.actions.size + " points • " + task.intervalMs + " ms", 11, ink, true),
+                    LinearLayout.LayoutParams(0, dp(40), 1f))
                 row.addView(button("RUN", true) { replayTask(task) }, LinearLayout.LayoutParams(dp(54), dp(36)))
-                row.addView(button("×", false) { saveTasks(savedTasks().filterNot { it.id == task.id }); render() }, LinearLayout.LayoutParams(dp(38), dp(36)))
+                row.addView(button("×", false) {
+                    saveTasks(savedTasks().filterNot { it.id == task.id }); renderSaved()
+                }, LinearLayout.LayoutParams(dp(38), dp(36)))
                 list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(5) })
             }
         }
-        render()
-        outer.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, dp(200)))
-        val dialog = AlertDialog.Builder(this).setTitle("GORU App-wide Autoclick").setView(outer).setNegativeButton("CLOSE", null).create()
-        outer.addView(button(if (recordingClicks) "STOP & SAVE SCRIPT" else "● START APP-WIDE RECORDING", true) {
-            if (recordingClicks) {
-                recordingClicks = false
-                GoruAccessibilityService.instance?.onRecordedTap = null
-                val name = EditText(this).apply { hint = "Script name"; setSingleLine(true) }
-                val interval = EditText(this).apply { hint = "Interval between taps (milliseconds)"; setSingleLine(true); inputType = android.text.InputType.TYPE_CLASS_NUMBER; setText("1000") }
-                val fields = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(4)) }
-                fields.addView(name, LinearLayout.LayoutParams(-1, dp(48)))
-                fields.addView(label("Delay after each tap: 500 = half a second; 2000 = 2 seconds.", 12, muted))
-                fields.addView(interval, LinearLayout.LayoutParams(-1, dp(48)))
-                AlertDialog.Builder(this).setTitle("Save autoclick script").setView(fields)
-                    .setNegativeButton("DISCARD") { _, _ -> recordingActions.clear(); lastRecordedClickAt = 0L }
-                    .setPositiveButton("SAVE") { _, _ ->
-                        val actions = recordingActions.toList()
-                        val delay = interval.text.toString().toLongOrNull()?.coerceIn(50L, 60000L) ?: 1000L
-                        recordingActions.clear()
-                        lastRecordedClickAt = 0L
-                        if (actions.isNotEmpty()) {
-                            val tasks = savedTasks()
-                            tasks.add(SavedTask(System.currentTimeMillis(), name.text.toString().ifBlank { "Autoclick script " + (tasks.size + 1) }, actions, delay))
-                            saveTasks(tasks)
-                            Toast.makeText(this, "Saved app-wide script with " + actions.size + " taps", Toast.LENGTH_SHORT).show()
-                        } else Toast.makeText(this, "No taps were recorded", Toast.LENGTH_SHORT).show()
-                    }.show()
-            } else {
-                if (GoruAccessibilityService.instance == null) {
-                    AlertDialog.Builder(this).setTitle("Accessibility permission required")
-                        .setMessage("Enable GORU WEB Autoclick to record taps across browser controls and webpages.")
-                        .setNegativeButton("CANCEL", null)
-                        .setPositiveButton("OPEN SETTINGS") { _, _ -> openAccessibilitySettings() }.show()
-                    return@button
-                }
-                recordingActions.clear(); lastRecordedClickAt = 0L; lastRecordedX = -1f; lastRecordedY = -1f
-                recordingClicks = true
-                GoruAccessibilityService.instance?.onRecordedTap = { x, y -> runOnUiThread { recordScreenTap(x, y) } }
-                tabs.forEach { installClickRecorder(it.id) }
-                Toast.makeText(this, "Recording app-wide taps. Use webpages and browser controls, then reopen AUTO to stop and save.", Toast.LENGTH_LONG).show()
-                dialog.dismiss()
-            }
-        }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
+        outer.addView(label("SAVED SEQUENCES", 11, muted, true), LinearLayout.LayoutParams(-1, dp(28)))
+        renderSaved()
+        outer.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, dp(120)))
+        val dialog = AlertDialog.Builder(this).setTitle("GORU Multi-point Autoclick")
+            .setView(outer).setNegativeButton("CLOSE", null).create()
+        outer.addView(button("SAVE POINT SEQUENCE", true) {
+            if (points.isEmpty()) { Toast.makeText(this, "Add at least one screen point", Toast.LENGTH_SHORT).show(); return@button }
+            val delay = interval.text.toString().toLongOrNull()?.coerceIn(50L, 60000L) ?: 1000L
+            val tasks = savedTasks()
+            tasks.add(SavedTask(System.currentTimeMillis(), name.text.toString().ifBlank { "Sequence \${tasks.size + 1}" }, points.toList(), delay))
+            saveTasks(tasks)
+            Toast.makeText(this, "Saved \${points.size} points • \${delay} ms interval", Toast.LENGTH_SHORT).show()
+            dialog.dismiss()
+            showClickManager()
+        }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(7) })
         outer.addView(button("STOP AUTOCLICK", false) { stopTask(0) }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(5) })
         dialog.show()
+    }
+
+    private fun pickScreenPoint(onPicked: (Float, Float) -> Unit) {
+        val overlay = TextView(this).apply {
+            text = "TAP THE LOCATION TO ADD IT AS A POINT\n\nTap anywhere on the screen"
+            textSize = 18f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); setBackgroundColor(0x990D1730.toInt())
+            isClickable = true; isFocusable = true
+        }
+        val root = window.decorView as? ViewGroup
+        if (root == null) { Toast.makeText(this, "Unable to open point picker", Toast.LENGTH_SHORT).show(); return }
+        overlay.setOnTouchListener { _, event ->
+            if (event.action == android.view.MotionEvent.ACTION_UP) {
+                val x = event.rawX; val y = event.rawY
+                root.removeView(overlay); onPicked(x, y); true
+            } else true
+        }
+        root.addView(overlay, ViewGroup.LayoutParams(-1, -1))
     }
 
 private fun openAccessibilitySettings() {
@@ -1214,7 +1200,7 @@ private fun openAccessibilitySettings() {
         if (task.actions.isEmpty()) { Toast.makeText(this, "This script has no taps", Toast.LENGTH_SHORT).show(); return }
         if (GoruAccessibilityService.instance == null) {
             AlertDialog.Builder(this).setTitle("Accessibility permission required")
-                .setMessage("Enable GORU WEB Autoclick in Android Accessibility settings before running this script.")
+                .setMessage("Enable GORU WEB Autoclick in Android Accessibility settings before running this sequence.")
                 .setNegativeButton("CANCEL", null)
                 .setPositiveButton("OPEN SETTINGS") { _, _ -> openAccessibilitySettings() }.show()
             return
@@ -1231,8 +1217,8 @@ private fun openAccessibilitySettings() {
         val task = runningTasks[taskId] ?: return
         val index = runningIndexes[taskId] ?: 0
         if (index >= task.actions.size) {
-            runningTasks.remove(taskId); runningIndexes.remove(taskId); taskRetries.remove(taskId)
-            Toast.makeText(this, "Script finished: " + task.name, Toast.LENGTH_SHORT).show()
+            runningIndexes[taskId] = 0
+            scheduleTaskStep(taskId, task.intervalMs)
             return
         }
         val action = task.actions[index]
@@ -1241,7 +1227,7 @@ private fun openAccessibilitySettings() {
         val y = parts.getOrNull(1)?.toFloatOrNull()
         if (action.kind != "screen" || x == null || y == null) {
             stopTask(taskId)
-            Toast.makeText(this, "This saved step is invalid. Please record the script again.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "This sequence contains an invalid screen point.", Toast.LENGTH_LONG).show()
             return
         }
         val service = GoruAccessibilityService.instance
