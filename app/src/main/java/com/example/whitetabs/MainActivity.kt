@@ -1392,6 +1392,16 @@ class MainActivity : Activity() {
         }
         toolbar.addView(dragHandle, LinearLayout.LayoutParams(dp(46), dp(32)).apply { bottomMargin = dp(4) })
         control("+", 0xFF087ED1.toInt()) { addPoint() }
+        control("−", 0xFFB3261E.toInt()) {
+            if (points.isEmpty()) {
+                Toast.makeText(this, "No point to remove", Toast.LENGTH_SHORT).show()
+            } else {
+                val removedIndex = points.lastIndex
+                points.removeAt(removedIndex)
+                refreshMarkers()
+                Toast.makeText(this, "Removed point ${removedIndex + 1}", Toast.LENGTH_SHORT).show()
+            }
+        }
         control("–", 0xFF546E7A.toInt()) { hideController() }
         control("▶", 0xFF087F43.toInt()) {
             if (points.isEmpty()) { Toast.makeText(this, "Add at least one point", Toast.LENGTH_SHORT).show(); return@control }
