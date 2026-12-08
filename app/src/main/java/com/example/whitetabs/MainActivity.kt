@@ -578,20 +578,60 @@ class MainActivity : Activity() {
 
     private fun showSpreadsheet() {
         val data = spreadsheetData()
+        val prefs = getSharedPreferences("browser", MODE_PRIVATE)
+        var columns = prefs.getInt("floating_sheet_columns_v2",
+            if (data.length() > 0) 4 else 2).coerceAtLeast(1)
+        if (data.length() == 0) {
+            repeat(2) {
+                val row = JSONArray()
+                repeat(columns) { row.put("") }
+                data.put(row)
+            }
+            saveSpreadsheet(data)
+        }
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(8), dp(10), dp(8))
         }
-        outer.addView(label("4 COLUMNS • Tap to copy • Long-press to edit", 11, muted, true),
-            LinearLayout.LayoutParams(-1, dp(34)))
+        val hint = label("Double-tap a cell to copy • Long-press to edit", 11, muted, true)
+        outer.addView(hint, LinearLayout.LayoutParams(-1, dp(34)))
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         lateinit var scroll: ScrollView
+        val rowColors = intArrayOf(
+            Color.rgb(232, 242, 255), Color.rgb(235, 249, 239),
+            Color.rgb(255, 242, 225), Color.rgb(248, 235, 255),
+            Color.rgb(255, 235, 239), Color.rgb(232, 248, 247)
+        )
+        fun persistShape() {
+            prefs.edit().putInt("floating_sheet_columns_v2", columns).apply()
+            saveSpreadsheet(data)
+        }
+        fun editCell(rowIndex: Int, column: Int, rowData: JSONArray, value: String) {
+            val editor = EditText(this@MainActivity).apply {
+                setText(value)
+                setSelection(text.length)
+                hint = "Enter cell value"
+                minLines = 2
+            }
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Row " + (rowIndex + 1) + " • Column " + (column + 1))
+                .setView(editor)
+                .setNegativeButton("CANCEL", null)
+                .setPositiveButton("SAVE") { _, _ ->
+                    while (rowData.length() < columns) rowData.put("")
+                    rowData.put(column, editor.text.toString())
+                    data.put(rowIndex, rowData)
+                    persistShape()
+                    renderRows()
+                }.show()
+        }
         fun renderRows() {
             grid.removeAllViews()
             for (rowIndex in 0 until data.length()) {
                 val rowData = data.optJSONArray(rowIndex) ?: JSONArray()
+                while (rowData.length() < columns) rowData.put("")
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                for (column in 0 until 4) {
+                for (column in 0 until columns) {
                     val value = rowData.optString(column, "")
                     val cell = TextView(this).apply {
                         text = if (value.isBlank()) " " else value
@@ -602,53 +642,96 @@ class MainActivity : Activity() {
                         ellipsize = android.text.TextUtils.TruncateAt.END
                         setPadding(dp(6), dp(7), dp(6), dp(7))
                         background = GradientDrawable().apply {
-                            setColor(if (rowIndex % 2 == 0) Color.WHITE else pale)
-                            setStroke(dp(1), Color.rgb(218, 223, 235))
+                            setColor(rowColors[rowIndex % rowColors.size])
+                            setStroke(dp(1), Color.rgb(205, 214, 230))
                         }
-                        setOnClickListener {
-                            if (value.isBlank()) Toast.makeText(this@MainActivity, "Empty cell", Toast.LENGTH_SHORT).show()
-                            else {
-                                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Spreadsheet cell", value))
-                                Toast.makeText(this@MainActivity, "Cell copied", Toast.LENGTH_SHORT).show()
+                        val detector = android.view.GestureDetector(
+                            this@MainActivity,
+                            object : android.view.GestureDetector.SimpleOnGestureListener() {
+                                override fun onDown(e: android.view.MotionEvent): Boolean = true
+                                override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
+                                    if (value.isBlank()) {
+                                        Toast.makeText(this@MainActivity, "Empty cell", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Spreadsheet cell", value))
+                                        Toast.makeText(this@MainActivity, "Cell copied", Toast.LENGTH_SHORT).show()
+                                    }
+                                    return true
+                                }
+                                override fun onLongPress(e: android.view.MotionEvent) {
+                                    editCell(rowIndex, column, rowData, value)
+                                }
                             }
-                        }
-                        setOnLongClickListener {
-                            val editor = EditText(this@MainActivity).apply {
-                                setText(value)
-                                setSelection(text.length)
-                                hint = "Enter cell value"
-                            }
-                            AlertDialog.Builder(this@MainActivity)
-                                .setTitle("Row " + (rowIndex + 1) + " • Column " + "ABCD"[column])
-                                .setView(editor)
-                                .setNegativeButton("CANCEL", null)
-                                .setPositiveButton("SAVE") { _, _ ->
-                                    while (rowData.length() <= column) rowData.put("")
-                                    rowData.put(column, editor.text.toString())
-                                    data.put(rowIndex, rowData)
-                                    saveSpreadsheet(data)
-                                    renderRows()
-                                }.show()
+                        )
+                        setOnTouchListener { _, event ->
+                            detector.onTouchEvent(event)
                             true
                         }
                     }
-                    row.addView(cell, LinearLayout.LayoutParams(0, dp(52), 1f))
+                    row.addView(cell, LinearLayout.LayoutParams(0, dp(54), 1f))
                 }
+                data.put(rowIndex, rowData)
                 grid.addView(row, LinearLayout.LayoutParams(-1, -2))
             }
         }
         renderRows()
         scroll = ScrollView(this).apply { addView(grid) }
-        outer.addView(scroll, LinearLayout.LayoutParams(-1, dp(360)).apply { topMargin = dp(4) })
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions.addView(button("+ ADD ROW", true) {
-            data.put(JSONArray().put("").put("").put("").put(""))
-            saveSpreadsheet(data)
+        outer.addView(scroll, LinearLayout.LayoutParams(-1, dp(300)).apply { topMargin = dp(4) })
+
+        fun actionButton(text: String, action: () -> Unit) =
+            button(text, true, action).apply { textSize = 10f }
+        val rowActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        rowActions.addView(actionButton("+ ROW") {
+            val newRow = JSONArray()
+            repeat(columns) { newRow.put("") }
+            data.put(newRow)
+            persistShape()
             renderRows()
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
-        }, LinearLayout.LayoutParams(0, dp(42), 1f))
-        outer.addView(actions, LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(6) })
+        }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(3) })
+        rowActions.addView(actionButton("− ROW") {
+            if (data.length() <= 1) {
+                Toast.makeText(this@MainActivity, "Keep at least one row", Toast.LENGTH_SHORT).show()
+            } else {
+                data.remove(data.length() - 1)
+                persistShape()
+                renderRows()
+            }
+        }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(3) })
+        outer.addView(rowActions, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(6) })
+
+        val columnActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        columnActions.addView(actionButton("+ COLUMN") {
+            if (columns >= 12) {
+                Toast.makeText(this@MainActivity, "Maximum 12 columns", Toast.LENGTH_SHORT).show()
+            } else {
+                columns++
+                for (i in 0 until data.length()) {
+                    val row = data.optJSONArray(i) ?: JSONArray()
+                    while (row.length() < columns) row.put("")
+                    data.put(i, row)
+                }
+                persistShape()
+                renderRows()
+            }
+        }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(3) })
+        columnActions.addView(actionButton("− COLUMN") {
+            if (columns <= 1) {
+                Toast.makeText(this@MainActivity, "Keep at least one column", Toast.LENGTH_SHORT).show()
+            } else {
+                columns--
+                for (i in 0 until data.length()) {
+                    val row = data.optJSONArray(i) ?: JSONArray()
+                    while (row.length() > columns) row.remove(row.length() - 1)
+                    data.put(i, row)
+                }
+                persistShape()
+                renderRows()
+            }
+        }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(3) })
+        outer.addView(columnActions, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(3) })
+
         AlertDialog.Builder(this).setTitle("Goru Spreadsheet").setView(outer)
             .setNegativeButton("DONE", null).show()
     }
