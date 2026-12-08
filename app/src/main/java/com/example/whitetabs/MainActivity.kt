@@ -697,15 +697,17 @@ class MainActivity : Activity() {
             Color.rgb(255, 242, 225), Color.rgb(248, 235, 255),
             Color.rgb(255, 235, 239), Color.rgb(232, 248, 247)
         )
+        lateinit var renderRows: () -> Unit
+        lateinit var editCell: (Int, Int, JSONArray, String) -> Unit
         fun persistShape() {
             prefs.edit().putInt("floating_sheet_columns_v2", columns).apply()
             saveSpreadsheet(data)
         }
-        fun editCell(rowIndex: Int, column: Int, rowData: JSONArray, value: String) {
+        editCell = { rowIndex, column, rowData, value ->
             val editor = EditText(this@MainActivity).apply {
                 setText(value)
                 setSelection(text.length)
-                hint = "Enter cell value"
+                this.hint = "Enter cell value"
                 minLines = 2
             }
             AlertDialog.Builder(this@MainActivity)
@@ -720,7 +722,7 @@ class MainActivity : Activity() {
                     renderRows()
                 }.show()
         }
-        fun renderRows() {
+        renderRows = {
             grid.removeAllViews()
             for (rowIndex in 0 until data.length()) {
                 val rowData = data.optJSONArray(rowIndex) ?: JSONArray()
