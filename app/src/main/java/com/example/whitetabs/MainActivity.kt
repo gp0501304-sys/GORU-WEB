@@ -282,7 +282,7 @@ class MainActivity : Activity() {
             }
             elevation = dp(8).toFloat()
             contentDescription = "Open GORU Automation Studio"
-            setOnClickListener { showClickManager() }
+            setOnClickListener { showFloatingAutoClicker() }
         }
         // Autoclick shortcut sits immediately above CONTACT in the right-side floating stack.
         webHost.addView(autoclickButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply {
@@ -1232,6 +1232,127 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
+
+    /**
+     * Floating multi-point autoclicker. Coordinates are screen coordinates and
+     * taps are dispatched by GoruAccessibilityService as real Android gestures.
+     */
+    private fun showFloatingAutoClicker() {
+        val points = mutableListOf<TaskAction>()
+        val markers = mutableListOf<TextView>()
+        val root = window.decorView as? ViewGroup ?: return
+        val rootLocation = IntArray(2)
+        root.getLocationOnScreen(rootLocation)
+        val toolbar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(5), dp(6), dp(5), dp(6))
+            background = rounded(0xDD17243D.toInt(), 18)
+            elevation = dp(14).toFloat()
+        }
+        fun control(text: String, color: Int, action: () -> Unit) {
+            toolbar.addView(TextView(this).apply {
+                this.text = text
+                textSize = 23f
+                gravity = Gravity.CENTER
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply { setColor(color); cornerRadius = dp(12).toFloat() }
+                isClickable = true
+                contentDescription = text
+                setOnClickListener { action() }
+            }, LinearLayout.LayoutParams(dp(46), dp(48)).apply { bottomMargin = dp(5) })
+        }
+        lateinit var addPoint: () -> Unit
+        fun refreshMarkers() {
+            markers.forEach { root.removeView(it) }
+            markers.clear()
+            points.forEachIndexed { index, point ->
+                val xy = point.selector.split(",")
+                val x = xy.getOrNull(0)?.toFloatOrNull() ?: return@forEachIndexed
+                val y = xy.getOrNull(1)?.toFloatOrNull() ?: return@forEachIndexed
+                val marker = TextView(this).apply {
+                    text = (index + 1).toString()
+                    textSize = 20f
+                    gravity = Gravity.CENTER
+                    typeface = Typeface.DEFAULT_BOLD
+                    setTextColor(0xFFFF6D00.toInt())
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(0x332196F3)
+                        setStroke(dp(3), 0xFF087ED1.toInt())
+                    }
+                    elevation = dp(16).toFloat()
+                    contentDescription = "Autoclick point ${index + 1}. Tap to set interval"
+                    setOnClickListener {
+                        val field = EditText(this@MainActivity).apply {
+                            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                            setText(point.delayMs.toString())
+                            hint = "Milliseconds before next point"
+                        }
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("Point ${index + 1} interval")
+                            .setMessage("Delay after this point before the next click (100–60000 ms)")
+                            .setView(field)
+                            .setNegativeButton("CANCEL", null)
+                            .setPositiveButton("SAVE") { _, _ ->
+                                point.delayMs = (field.text.toString().toLongOrNull() ?: 1000L).coerceIn(100L, 60000L)
+                            }.show()
+                    }
+                }
+                val params = FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.LEFT).apply {
+                    leftMargin = (x - rootLocation[0] - dp(24)).toInt().coerceAtLeast(0)
+                    topMargin = (y - rootLocation[1] - dp(24)).toInt().coerceAtLeast(0)
+                }
+                root.addView(marker, params)
+                markers.add(marker)
+            }
+        }
+        addPoint = {
+            if (points.size >= 100) Toast.makeText(this, "Maximum 100 points", Toast.LENGTH_SHORT).show()
+            else pickScreenPoint { x, y ->
+                points.add(TaskAction("screen", "${x.toInt()},${y.toInt()}", "", 1000L))
+                refreshMarkers()
+                Toast.makeText(this, "Point ${points.size} added", Toast.LENGTH_SHORT).show()
+            }
+        }
+        control("+", 0xFF087ED1.toInt()) { addPoint() }
+        control("▶", 0xFF087F43.toInt()) {
+            if (points.isEmpty()) { Toast.makeText(this, "Add at least one point", Toast.LENGTH_SHORT).show(); return@control }
+            if (GoruAccessibilityService.instance == null) {
+                AlertDialog.Builder(this).setTitle("Accessibility permission required")
+                    .setMessage("Enable GORU WEB Autoclick in Android Accessibility settings.")
+                    .setNegativeButton("CANCEL", null)
+                    .setPositiveButton("OPEN SETTINGS") { _, _ -> openAccessibilitySettings() }.show()
+            } else {
+                val task = SavedTask(System.currentTimeMillis(), "Floating autoclick", points.toList(), 1000L)
+                replayTask(task)
+            }
+        }
+        control("■", 0xFFB3261E.toInt()) { stopTask(0) }
+        control("S", 0xFF6750A4.toInt()) {
+            if (points.isEmpty()) { Toast.makeText(this, "Add points before saving", Toast.LENGTH_SHORT).show(); return@control }
+            val name = EditText(this).apply { setSingleLine(true); setText("My autoclick sequence") }
+            AlertDialog.Builder(this).setTitle("Save autoclick sequence").setView(name)
+                .setNegativeButton("CANCEL", null)
+                .setPositiveButton("SAVE") { _, _ ->
+                    val tasks = savedTasks()
+                    tasks.add(SavedTask(System.currentTimeMillis(), name.text.toString().ifBlank { "Autoclick sequence" }, points.toList(), 1000L))
+                    saveTasks(tasks)
+                    Toast.makeText(this, "Sequence saved globally", Toast.LENGTH_SHORT).show()
+                }.show()
+        }
+        control("×", 0xFF596273.toInt()) {
+            stopTask(0)
+            markers.forEach { root.removeView(it) }
+            root.removeView(toolbar)
+        }
+        root.addView(toolbar, FrameLayout.LayoutParams(dp(56), -2, Gravity.LEFT or Gravity.CENTER_VERTICAL).apply {
+            leftMargin = dp(2)
+        })
+        Toast.makeText(this, "Tap + to add points. Tap a numbered point to set its interval.", Toast.LENGTH_LONG).show()
+    }
+
     private fun logicButtonLabel(button: TextView, logic: String) {
         button.text = "MATCH: " + logic
     }
@@ -1333,7 +1454,7 @@ private fun openAccessibilitySettings() {
             if (completed) {
                 taskRetries[taskId] = 0
                 runningIndexes[taskId] = index + 1
-                scheduleTaskStep(taskId, task.intervalMs)
+                scheduleTaskStep(taskId, action.delayMs.coerceIn(100L, 60000L))
             } else retryTaskStep(taskId, "Android could not complete the screen tap.")
         }
         if (!accepted) retryTaskStep(taskId, "Android did not accept the accessibility action.")
