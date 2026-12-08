@@ -1104,7 +1104,8 @@ class MainActivity : Activity() {
         val imageCondition = EditText(this).apply { hint = "Run when image alt text or URL contains (optional)"; setSingleLine(true); setTextColor(ink) }
         outer.addView(imageCondition, LinearLayout.LayoutParams(-1, dp(44)))
         val conditionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val logicButton = button("MATCH: AND", false) {
+        lateinit var logicButton: TextView
+        logicButton = button("MATCH: AND", false) {
             logicValue = if (logicValue == "AND") "OR" else "AND"
             logicButtonLabel(logicButton, logicValue)
         }
@@ -1298,9 +1299,6 @@ private fun openAccessibilitySettings() {
                 .setPositiveButton("OPEN SETTINGS") { _, _ -> openAccessibilitySettings() }
                 .setNegativeButton("CANCEL", null).show()
             return
-        }
-        val completion: (Boolean) -> Unit = { completed ->
-            if (!runningTasks.containsKey(taskId)) return@let
         }
         val accepted = if (action.kind == "scroll") service.swipe(x, y, action.value) { completed ->
             if (!runningTasks.containsKey(taskId)) return@swipe
