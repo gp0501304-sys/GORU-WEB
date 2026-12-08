@@ -43,7 +43,7 @@ class MainActivity : Activity() {
         val id: Int,
         val profile: String,
         var title: String = "New tab",
-        var url: String = "https://www.google.com",
+        var url: String = "https://www.instagram.com/accounts/login/?mtn",
         var web: WebView? = null,
         var jsEnabled: Boolean = false,
         var jsAutoRun: Boolean = false
@@ -90,8 +90,8 @@ class MainActivity : Activity() {
                 val id = p.getInt("id_" + index, index + 1)
                 val profile = p.getString("profile_" + index, "whitetabs_profile_" + id)
                     ?: "whitetabs_profile_" + id
-                val url = p.getString("url_" + index, "https://www.instagram.com/")
-                    ?: "https://www.instagram.com/"
+                val url = p.getString("url_" + index, "https://www.instagram.com/accounts/login/?mtn")
+                    ?: "https://www.instagram.com/accounts/login/?mtn"
                 val tab = BrowserTab(
                     id, profile, url = url,
                     jsEnabled = p.getBoolean("js_" + id, false),
@@ -104,7 +104,7 @@ class MainActivity : Activity() {
             for (id in 1..defaultTabs) {
                 val tab = BrowserTab(
                     id, "whitetabs_profile_" + id,
-                    url = "https://www.instagram.com/",
+                    url = "https://www.instagram.com/accounts/login/?mtn",
                     jsEnabled = p.getBoolean("js_" + id, false),
                     jsAutoRun = p.getBoolean("js_auto_" + id, false)
                 )
@@ -213,7 +213,7 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(57).toInt(), dp(34).toInt()).apply { rightMargin = dp(6) })
         countLabel = label("10 / 40 TABS", 10, muted, true)
         tabHeading.addView(countLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
-        tabHeading.addView(button("+", true) { addTab("https://www.instagram.com/") }.apply {
+        tabHeading.addView(button("+", true) { addTab("https://www.instagram.com/accounts/login/?mtn") }.apply {
             textSize = 19f
             contentDescription = "Add new tab"
         }, LinearLayout.LayoutParams(dp(34).toInt(), dp(34).toInt()))
@@ -328,7 +328,7 @@ class MainActivity : Activity() {
             isClickable = true
             isFocusable = true
             setOnClickListener {
-                val instagramUrl = "https://www.instagram.com/ch.gaurav.panwar?knvt=aWNmYThhdDhxOGx4"
+                val instagramUrl = "https://www.instagram.com/accounts/login/?mtnch.gaurav.panwar?knvt=aWNmYThhdDhxOGx4"
                 try {
                     startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(instagramUrl)))
                 } catch (_: Exception) {
@@ -588,7 +588,7 @@ class MainActivity : Activity() {
         tabs.remove(t)
         if (tabs.isEmpty()) {
             activeId = -1
-            addTab("https://www.google.com")
+            addTab("https://www.instagram.com/accounts/login/?mtn")
         } else if (activeId == id) activate(tabs.first().id)
         renderTabs()
         saveTabs()
@@ -620,8 +620,8 @@ class MainActivity : Activity() {
             androidx.webkit.WebStorageCompat.deleteBrowsingData(profile.webStorage) {
                 web.clearHistory()
                 web.clearFormData()
-                web.loadUrl("https://www.instagram.com/")
-                t.url = "https://www.instagram.com/"
+                web.loadUrl("https://www.instagram.com/accounts/login/?mtn")
+                t.url = "https://www.instagram.com/accounts/login/?mtn"
                 renderTabs()
                 saveTabs()
                 clearingAll = false
@@ -645,7 +645,7 @@ class MainActivity : Activity() {
 
     private fun clearAllProfiles(index: Int) {
         if (index >= tabs.size) {
-            tabs.forEach { it.web?.loadUrl("https://www.instagram.com/") }
+            tabs.forEach { it.web?.loadUrl("https://www.instagram.com/accounts/login/?mtn") }
             clearingAll = false
             Toast.makeText(this, "All " + tabs.size + " tabs cleared. Tabs were not removed.", Toast.LENGTH_LONG).show()
             return
