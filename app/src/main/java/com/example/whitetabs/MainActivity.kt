@@ -270,6 +270,26 @@ class MainActivity : Activity() {
             rightMargin = dp(16)
             bottomMargin = dp(146)
         })
+        val autoclickButton = TextView(this).apply {
+            text = "AUTO"
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.rgb(20, 160, 120))
+                setStroke(dp(2), Color.WHITE)
+            }
+            elevation = dp(8).toFloat()
+            contentDescription = "Open autoclick and click task manager"
+            setOnClickListener { showClickManager() }
+        }
+        // Autoclick shortcut sits immediately above CONTACT in the right-side floating stack.
+        webHost.addView(autoclickButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply {
+            rightMargin = dp(16)
+            bottomMargin = dp(210)
+        })
         setContentView(root)
     }
 
