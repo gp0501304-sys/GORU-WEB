@@ -537,7 +537,7 @@ class MainActivity : Activity() {
         tabStrip.removeAllViews()
         countLabel.text = tabs.size.toString() + " / " + maxTabs + " TABS"
         val activeTab = tabs.firstOrNull { it.id == activeId }
-        tabNameLabel.text = activeTab?.title?.takeIf { it.isNotBlank() }?.take(28) ?: "New tab"
+        tabNameLabel.text = activeTab?.let { "Tab " + (tabs.indexOf(it) + 1) } ?: "Tab 1"
         tabs.forEachIndexed { index, tab ->
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
