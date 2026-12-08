@@ -444,7 +444,6 @@ class MainActivity : Activity() {
         w.settings.javaScriptCanOpenWindowsAutomatically = false
         w.settings.setSupportMultipleWindows(false)
         w.setBackgroundColor(Color.WHITE)
-        w.addJavascriptInterface(ClickBridge(tab.id), "GoruClickBridge")
         w.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 if (tab.id == activeId) {
@@ -453,7 +452,6 @@ class MainActivity : Activity() {
                 }
             }
             override fun onPageFinished(view: WebView?, url: String?) {
-                if (recordingClicks) installClickRecorder(tab.id)
                 if (runningTasks.containsKey(tab.id)) scheduleTaskStep(tab.id, 900)
                 if (url != null) tab.url = url
                 tab.title = view?.title?.takeIf { it.isNotBlank() } ?: hostName(url)
