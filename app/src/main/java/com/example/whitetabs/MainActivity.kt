@@ -1031,24 +1031,46 @@ class MainActivity : Activity() {
 
     private fun savedTasks(): MutableList<SavedTask> {
         val prefs = getSharedPreferences("browser", MODE_PRIVATE)
-        val raw = prefs.getString("automation_scenarios_tab_" + activeId, prefs.getString("autoclick_point_sequences", null))
-        if (raw != null) {
-            return try {
-                val arr = JSONArray(raw)
-                MutableList(arr.length()) { i ->
-                    val obj = arr.getJSONObject(i)
-                    val acts = obj.optJSONArray("actions") ?: JSONArray()
-                    val parsed = MutableList(acts.length()) { j ->
-                        val a = acts.getJSONObject(j)
-                        TaskAction(a.optString("kind", "screen"), a.optString("selector"), a.optString("value"), a.optLong("delayMs", 1000L))
-                    }
-                    SavedTask(obj.optLong("id", i.toLong()), obj.optString("name", "Automation " + (i + 1)), parsed,
-                        obj.optLong("intervalMs", 1000L).coerceIn(100L, 60000L),
-                        obj.optString("textCondition", ""), obj.optString("imageCondition", ""), obj.optString("logic", "AND"))
+
+        fun parseSaved(raw: String): MutableList<SavedTask> {
+            val arr = JSONArray(raw)
+            return MutableList(arr.length()) { i ->
+                val obj = arr.getJSONObject(i)
+                val acts = obj.optJSONArray("actions") ?: JSONArray()
+                val parsed = MutableList(acts.length()) { j ->
+                    val a = acts.getJSONObject(j)
+                    TaskAction(a.optString("kind", "screen"), a.optString("selector"),
+                        a.optString("value"), a.optLong("delayMs", 1000L))
                 }
-            } catch (_: Exception) { mutableListOf() }
+                SavedTask(obj.optLong("id", i.toLong()),
+                    obj.optString("name", "Automation " + (i + 1)), parsed,
+                    obj.optLong("intervalMs", 1000L).coerceIn(100L, 60000L),
+                    obj.optString("textCondition", ""), obj.optString("imageCondition", ""),
+                    obj.optString("logic", "AND"))
+            }
         }
+
+        // Automation scenarios are shared by the whole app, not owned by an individual tab.
+        val globalRaw = prefs.getString("automation_scenarios_global", null)
+        if (globalRaw != null) {
+            return try { parseSaved(globalRaw) } catch (_: Exception) { mutableListOf() }
+        }
+
+        // One-time migration: combine scenarios previously saved separately in each tab.
         val migrated = mutableListOf<SavedTask>()
+        val seenIds = mutableSetOf<Long>()
+        tabs.forEach { tab ->
+            val perTab = prefs.getString("automation_scenarios_tab_" + tab.id, null)
+            if (perTab != null) {
+                try {
+                    parseSaved(perTab).forEach { task ->
+                        if (seenIds.add(task.id)) migrated.add(task)
+                    }
+                } catch (_: Exception) { }
+            }
+        }
+
+        // Also import older click-task records, converting WebView-relative points to screen points.
         tabs.forEach { tab ->
             val legacy = prefs.getString("tasks_" + tab.id, null) ?: return@forEach
             try {
@@ -1071,9 +1093,19 @@ class MainActivity : Activity() {
                             converted.add(TaskAction("screen", "$sx,$sy", "", 1000L))
                         }
                     }
-                    if (converted.isNotEmpty()) migrated.add(SavedTask(obj.optLong("id", System.currentTimeMillis()), obj.optString("name", "Imported automation"), converted, 1000L))
+                    val id = obj.optLong("id", System.currentTimeMillis() + i)
+                    if (converted.isNotEmpty() && seenIds.add(id)) {
+                        migrated.add(SavedTask(id, obj.optString("name", "Imported automation"), converted, 1000L))
+                    }
                 }
             } catch (_: Exception) { }
+        }
+
+        if (migrated.isEmpty()) {
+            val oldPoints = prefs.getString("autoclick_point_sequences", null)
+            if (oldPoints != null) {
+                try { migrated.addAll(parseSaved(oldPoints)) } catch (_: Exception) { }
+            }
         }
         saveTasks(migrated)
         return migrated
@@ -1083,11 +1115,17 @@ class MainActivity : Activity() {
         val arr = JSONArray()
         tasks.forEach { task ->
             val acts = JSONArray()
-            task.actions.forEach { a -> acts.put(JSONObject().put("kind", a.kind).put("selector", a.selector).put("value", a.value).put("delayMs", a.delayMs)) }
-            arr.put(JSONObject().put("id", task.id).put("name", task.name).put("intervalMs", task.intervalMs)
-                .put("textCondition", task.textCondition).put("imageCondition", task.imageCondition).put("logic", task.logic).put("actions", acts))
+            task.actions.forEach { a ->
+                acts.put(JSONObject().put("kind", a.kind).put("selector", a.selector)
+                    .put("value", a.value).put("delayMs", a.delayMs))
+            }
+            arr.put(JSONObject().put("id", task.id).put("name", task.name)
+                .put("intervalMs", task.intervalMs).put("textCondition", task.textCondition)
+                .put("imageCondition", task.imageCondition).put("logic", task.logic)
+                .put("actions", acts))
         }
-        getSharedPreferences("browser", MODE_PRIVATE).edit().putString("automation_scenarios_tab_" + activeId, arr.toString()).apply()
+        getSharedPreferences("browser", MODE_PRIVATE).edit()
+            .putString("automation_scenarios_global", arr.toString()).apply()
     }
 
     private fun showClickManager() {
@@ -1095,7 +1133,7 @@ class MainActivity : Activity() {
         var editingId: Long? = null
         var logicValue = "AND"
         val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
-        outer.addView(label("AUTOMATION STUDIO • THIS TAB + ALL APP SCREENS", 12, muted, true), LinearLayout.LayoutParams(-1, dp(30)))
+        outer.addView(label("GLOBAL AUTOMATION • ALL TABS + ALL APP SCREENS", 12, muted, true), LinearLayout.LayoutParams(-1, dp(30)))
         outer.addView(button("ENABLE ANDROID ACCESSIBILITY", false) { openAccessibilitySettings() }, LinearLayout.LayoutParams(-1, dp(40)).apply { bottomMargin = dp(6) })
         val name = EditText(this).apply { hint = "Automation name"; setSingleLine(true); setTextColor(ink) }
         outer.addView(name, LinearLayout.LayoutParams(-1, dp(44)))
@@ -1118,7 +1156,7 @@ class MainActivity : Activity() {
             setSingleLine(true); setText("1000"); setTextColor(ink)
         }
         outer.addView(interval, LinearLayout.LayoutParams(-1, dp(44)))
-        outer.addView(label("Conditions scan the currently visible app screen, including browser content and app controls. Tap points are screen-wide and work across tabs. Leave both conditions blank to repeat continuously.", 11, muted),
+        outer.addView(label("One shared automation library for every tab. Actions and conditions target the currently visible screen across the whole GORU WEB interface, including webpages, toolbar, tab controls, floating buttons and app dialogs. Leave both conditions blank to repeat continuously.", 11, muted),
             LinearLayout.LayoutParams(-1, dp(42)))
         val stepList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun renderSteps() {
