@@ -1266,13 +1266,13 @@ class MainActivity : Activity() {
         var toolbarParams: FrameLayout.LayoutParams? = null
         var restoreButton: TextView? = null
         var controllerHidden = false
-        fun makeDraggable(view: View, params: FrameLayout.LayoutParams, onClick: (() -> Unit)? = null) {
+        fun makeDraggable(touchView: View, movingView: View, params: FrameLayout.LayoutParams, onClick: (() -> Unit)? = null) {
             var downX = 0f
             var downY = 0f
             var startLeft = 0
             var startTop = 0
             var dragged = false
-            view.setOnTouchListener { _, event ->
+            touchView.setOnTouchListener { _, event ->
                 when (event.action) {
                     android.view.MotionEvent.ACTION_DOWN -> {
                         downX = event.rawX; downY = event.rawY
@@ -1285,11 +1285,11 @@ class MainActivity : Activity() {
                         val dy = (event.rawY - downY).toInt()
                         if (kotlin.math.abs(dx) > dp(4) || kotlin.math.abs(dy) > dp(4)) dragged = true
                         if (dragged) {
-                            val maxX = (root.width - view.width).coerceAtLeast(0)
-                            val maxY = (root.height - view.height).coerceAtLeast(0)
+                            val maxX = (root.width - movingView.width).coerceAtLeast(0)
+                            val maxY = (root.height - movingView.height).coerceAtLeast(0)
                             params.leftMargin = (startLeft + dx).coerceIn(0, maxX)
                             params.topMargin = (startTop + dy).coerceIn(0, maxY)
-                            root.updateViewLayout(view, params)
+                            root.updateViewLayout(movingView, params)
                         }
                         true
                     }
@@ -1326,7 +1326,7 @@ class MainActivity : Activity() {
             val miniParams = FrameLayout.LayoutParams(dp(56), dp(56), Gravity.TOP or Gravity.LEFT).apply {
                 leftMargin = dp(8); topMargin = dp(120)
             }
-            makeDraggable(mini, miniParams) { showControllerAgain() }
+            makeDraggable(mini, mini, miniParams) { showControllerAgain() }
             root.addView(mini, miniParams)
             restoreButton = mini
         }
@@ -1447,8 +1447,7 @@ class MainActivity : Activity() {
             leftMargin = dp(2)
         }
         root.addView(toolbar, toolbarParams)
-        makeDraggable(toolbar, toolbarParams!!)
-        makeDraggable(dragHandle, toolbarParams!!)
+        makeDraggable(dragHandle, toolbar, toolbarParams!!)
         Toast.makeText(this, "Tap + to add points. Tap a numbered point to set its interval.", Toast.LENGTH_LONG).show()
     }
 
