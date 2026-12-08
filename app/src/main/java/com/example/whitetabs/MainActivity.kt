@@ -1031,7 +1031,7 @@ class MainActivity : Activity() {
 
     private fun savedTasks(): MutableList<SavedTask> {
         val prefs = getSharedPreferences("browser", MODE_PRIVATE)
-        val raw = prefs.getString("automation_scenarios_tab_" + activeId, prefs.getString("autoclick_point_sequences", null))
+        val raw = prefs.getString("automation_scenarios_global", prefs.getString("autoclick_point_sequences", null))
         if (raw != null) {
             return try {
                 val arr = JSONArray(raw)
@@ -1087,7 +1087,7 @@ class MainActivity : Activity() {
             arr.put(JSONObject().put("id", task.id).put("name", task.name).put("intervalMs", task.intervalMs)
                 .put("textCondition", task.textCondition).put("imageCondition", task.imageCondition).put("logic", task.logic).put("actions", acts))
         }
-        getSharedPreferences("browser", MODE_PRIVATE).edit().putString("automation_scenarios_tab_" + activeId, arr.toString()).apply()
+        getSharedPreferences("browser", MODE_PRIVATE).edit().putString("automation_scenarios_global", arr.toString()).apply()
     }
 
     private fun showClickManager() {
@@ -1095,13 +1095,13 @@ class MainActivity : Activity() {
         var editingId: Long? = null
         var logicValue = "AND"
         val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
-        outer.addView(label("AUTOMATION STUDIO • RUNS ACROSS THE APP", 12, muted, true), LinearLayout.LayoutParams(-1, dp(30)))
+        outer.addView(label("AUTOMATION STUDIO • ALL TABS & APP SCREENS", 12, muted, true), LinearLayout.LayoutParams(-1, dp(30)))
         outer.addView(button("ENABLE ANDROID ACCESSIBILITY", false) { openAccessibilitySettings() }, LinearLayout.LayoutParams(-1, dp(40)).apply { bottomMargin = dp(6) })
         val name = EditText(this).apply { hint = "Automation name"; setSingleLine(true); setTextColor(ink) }
         outer.addView(name, LinearLayout.LayoutParams(-1, dp(44)))
-        val textCondition = EditText(this).apply { hint = "Run when webpage contains this text (optional)"; setSingleLine(true); setTextColor(ink) }
+        val textCondition = EditText(this).apply { hint = "Run when visible screen contains this text (optional)"; setSingleLine(true); setTextColor(ink) }
         outer.addView(textCondition, LinearLayout.LayoutParams(-1, dp(44)))
-        val imageCondition = EditText(this).apply { hint = "Run when image alt text or URL contains (optional)"; setSingleLine(true); setTextColor(ink) }
+        val imageCondition = EditText(this).apply { hint = "Run when visible image description contains (optional)"; setSingleLine(true); setTextColor(ink) }
         outer.addView(imageCondition, LinearLayout.LayoutParams(-1, dp(44)))
         val conditionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         lateinit var logicButton: TextView
@@ -1118,7 +1118,7 @@ class MainActivity : Activity() {
             setSingleLine(true); setText("1000"); setTextColor(ink)
         }
         outer.addView(interval, LinearLayout.LayoutParams(-1, dp(44)))
-        outer.addView(label("A condition is checked on the active webpage. Leave both condition fields blank to repeat actions continuously.", 11, muted),
+        outer.addView(label("Conditions scan the currently visible app screen, including browser content and app controls. Tap points are screen-wide and work across tabs. Leave both conditions blank to repeat continuously.", 11, muted),
             LinearLayout.LayoutParams(-1, dp(42)))
         val stepList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun renderSteps() {
@@ -1145,7 +1145,7 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
         addRow.addView(button("+ SCROLL", false) {
             val options = arrayOf("Scroll down", "Scroll up")
-            AlertDialog.Builder(this).setTitle("Add webpage scroll").setItems(options) { _, which ->
+            AlertDialog.Builder(this).setTitle("Add screen scroll").setItems(options) { _, which ->
                 val x = resources.displayMetrics.widthPixels / 2f
                 val y = (resources.displayMetrics.heightPixels * 0.65f)
                 steps.add(TaskAction("scroll", "${x.toInt()},${y.toInt()}", if (which == 0) "down" else "up"))
@@ -1241,26 +1241,9 @@ private fun openAccessibilitySettings() {
     }
 
     private fun checkTaskConditions(task: SavedTask, callback: (Boolean) -> Unit) {
-        val textNeedle = task.textCondition.trim().lowercase()
-        val imageNeedle = task.imageCondition.trim().lowercase()
-        if (textNeedle.isEmpty() && imageNeedle.isEmpty()) { callback(true); return }
-        val web = currentWeb()
-        if (web == null) { callback(false); return }
-        val js = "(function(){var body=(document.body&&document.body.innerText||'').toLowerCase();var imgs=Array.from(document.images||[]).map(function(i){return ((i.alt||'')+' '+(i.src||'')).toLowerCase();});return JSON.stringify({text:body.includes(${JSONObject.quote(textNeedle)}),image:imgs.some(function(v){return v.includes(${JSONObject.quote(imageNeedle)});})});})()"
-        web.evaluateJavascript(js) { raw ->
-            try {
-                val decoded = org.json.JSONTokener(raw ?: "{}").nextValue() as? String ?: "{}"
-                val result = JSONObject(decoded)
-                val hasText = textNeedle.isNotEmpty()
-                val hasImage = imageNeedle.isNotEmpty()
-                val textMatch = !hasText || result.optBoolean("text")
-                val imageMatch = !hasImage || result.optBoolean("image")
-                callback(if (hasText && hasImage) {
-                    if (task.logic == "OR") result.optBoolean("text") || result.optBoolean("image")
-                    else textMatch && imageMatch
-                } else if (hasText) result.optBoolean("text") else result.optBoolean("image"))
-            } catch (_: Exception) { callback(false) }
-        }
+        val service = GoruAccessibilityService.instance
+        if (service == null) { callback(false); return }
+        callback(service.matchesVisibleContent(task.textCondition, task.imageCondition, task.logic))
     }
 
     private fun runTaskStep(taskId: Int) {
