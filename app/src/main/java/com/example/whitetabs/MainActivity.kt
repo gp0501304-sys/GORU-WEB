@@ -15,6 +15,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.provider.Settings
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
@@ -1093,8 +1094,9 @@ class MainActivity : Activity() {
     private fun showClickManager() {
         val tab = tabs.firstOrNull { it.id == activeId } ?: return
         val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
-        val status = label("TAB " + (tabs.indexOf(tab) + 1) + " • Saved tasks stay separate for each tab", 12, muted, true)
-        outer.addView(status, LinearLayout.LayoutParams(-1, dp(38)))
+        val status = label("TAB " + (tabs.indexOf(tab) + 1) + " • Tasks saved per tab • Accessibility " + if (GoruAccessibilityService.instance != null) "ON" else "OFF", 12, muted, true)
+        outer.addView(status, LinearLayout.LayoutParams(-1, dp(44)))
+        outer.addView(button("ENABLE ACCESSIBILITY PERMISSION", false) { openAccessibilitySettings() }, LinearLayout.LayoutParams(-1, dp(40)).apply { bottomMargin = dp(6) })
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun render() {
             list.removeAllViews()
@@ -1142,12 +1144,29 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
+    private fun openAccessibilitySettings() {
+        try {
+            startActivity(android.content.Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        } catch (_: Exception) {
+            Toast.makeText(this, "Open Android Settings > Accessibility and enable GORU WEB Autoclick", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun replayTask(tabId: Int, task: SavedTask) {
         if (task.actions.isEmpty()) { Toast.makeText(this, "This click task has no clicks", Toast.LENGTH_SHORT).show(); return }
+        if (GoruAccessibilityService.instance == null) {
+            AlertDialog.Builder(this)
+                .setTitle("Accessibility permission required")
+                .setMessage("GORU WEB uses Android Accessibility to perform real screen taps. Enable “GORU WEB Autoclick” in Accessibility settings, then return to the app and press RUN again.")
+                .setNegativeButton("CANCEL", null)
+                .setPositiveButton("OPEN SETTINGS") { _, _ -> openAccessibilitySettings() }
+                .show()
+            return
+        }
         runningTasks[tabId] = task
         runningIndexes[tabId] = 0
         taskRetries[tabId] = 0
-        Toast.makeText(this, "Autoclicking " + task.name + " in TAB " + (tabs.indexOfFirst { it.id == tabId } + 1), Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Physical autoclick: " + task.name, Toast.LENGTH_SHORT).show()
         runTaskStep(tabId)
     }
 
@@ -1166,28 +1185,55 @@ class MainActivity : Activity() {
         val selector = JSONObject.quote(action.selector)
         val value = JSONObject.quote(action.value)
         val js = if (action.selector.matches(Regex("\\d+,-?\\d+,\\d+,\\d+"))) {
-            "(function(){try{var p=$selector.split(',').map(Number);var x=p[0],y=p[1],sx=p[2],sy=p[3];if(!Number.isFinite(x)||!Number.isFinite(y))return false;window.scrollTo(sx,sy);var e=document.elementFromPoint(x,y);if(!e)return false;e.click();return true;}catch(x){return false;}})()"
+            "(function(){try{var p=$selector.split(',').map(Number);var x=p[0],y=p[1],sx=p[2],sy=p[3];if(!Number.isFinite(x)||!Number.isFinite(y))return null;window.scrollTo(sx,sy);var e=document.elementFromPoint(x,y);if(!e)return null;e=e.closest('a,button,[role=button],input,label')||e;var r=e.getBoundingClientRect();if(!r.width||!r.height)return null;return {x:r.left+r.width/2,y:r.top+r.height/2};}catch(x){return null;}})()"
         } else {
-            // Backward compatibility for click tasks saved by the previous selector-based recorder.
-            "(function(){try{var e=null;try{e=document.querySelector($selector);}catch(ignore){}if(!e && $value){var wanted=String($value).trim().toLowerCase();var nodes=Array.from(document.querySelectorAll('button,a,[role=button],input[type=button],input[type=submit],label'));e=nodes.find(n=>String(n.innerText||n.getAttribute('aria-label')||n.value||'').trim().replace(/\\s+/g,' ').toLowerCase()===wanted)||nodes.find(n=>wanted.length>2&&String(n.innerText||n.getAttribute('aria-label')||n.value||'').trim().toLowerCase().includes(wanted));}if(!e)return false;e.scrollIntoView({block:'center',inline:'center'});e.click();return true;}catch(x){return false;}})()"
+            "(function(){try{var e=null;try{e=document.querySelector($selector);}catch(ignore){}if(!e && $value){var wanted=String($value).trim().toLowerCase();var nodes=Array.from(document.querySelectorAll('button,a,[role=button],input[type=button],input[type=submit],label'));e=nodes.find(n=>String(n.innerText||n.getAttribute('aria-label')||n.value||'').trim().replace(/\\s+/g,' ').toLowerCase()===wanted)||nodes.find(n=>wanted.length>2&&String(n.innerText||n.getAttribute('aria-label')||n.value||'').trim().toLowerCase().includes(wanted));}if(!e)return null;e.scrollIntoView({block:'center',inline:'center'});var r=e.getBoundingClientRect();if(!r.width||!r.height)return null;return {x:r.left+r.width/2,y:r.top+r.height/2};}catch(x){return null;}})()"
         }
         web.evaluateJavascript(js) { result ->
             if (!runningTasks.containsKey(tabId)) return@evaluateJavascript
-            if (result != "true") {
-                val retries = (taskRetries[tabId] ?: 0) + 1
-                taskRetries[tabId] = retries
-                if (retries <= 15) {
-                    // Dynamic pages often create controls after the initial page load.
-                    scheduleTaskStep(tabId, 1000)
-                } else {
-                    stopTask(tabId)
-                    Toast.makeText(this, "Autoclick stopped: the recorded screen position could not be tapped. The webpage layout may have changed.", Toast.LENGTH_LONG).show()
-                }
-            } else {
-                taskRetries[tabId] = 0
-                runningIndexes[tabId] = index + 1
-                scheduleTaskStep(tabId, 1200)
+            val point = try { if (result == null || result == "null") null else JSONObject(result) } catch (_: Exception) { null }
+            if (point == null) {
+                retryTaskStep(tabId, "Autoclick could not locate the recorded control. The webpage layout may have changed.")
+                return@evaluateJavascript
             }
+            val service = GoruAccessibilityService.instance
+            if (service == null) {
+                stopTask(tabId)
+                AlertDialog.Builder(this)
+                    .setTitle("Accessibility service is off")
+                    .setMessage("Enable GORU WEB Autoclick in Android Accessibility settings to continue.")
+                    .setPositiveButton("OPEN SETTINGS") { _, _ -> openAccessibilitySettings() }
+                    .setNegativeButton("CANCEL", null)
+                    .show()
+                return@evaluateJavascript
+            }
+            val location = IntArray(2)
+            web.getLocationOnScreen(location)
+            val scale = web.scale
+            val screenX = location[0] + (point.optDouble("x") * scale).toFloat()
+            val screenY = location[1] + (point.optDouble("y") * scale).toFloat()
+            val accepted = service.tap(screenX, screenY) { completed ->
+                if (!runningTasks.containsKey(tabId)) return@tap
+                if (completed) {
+                    taskRetries[tabId] = 0
+                    runningIndexes[tabId] = index + 1
+                    scheduleTaskStep(tabId, 1200)
+                } else {
+                    retryTaskStep(tabId, "Android could not complete the screen tap.")
+                }
+            }
+            if (!accepted) retryTaskStep(tabId, "Android did not accept the accessibility tap.")
+        }
+    }
+
+    private fun retryTaskStep(tabId: Int, message: String) {
+        val retries = (taskRetries[tabId] ?: 0) + 1
+        taskRetries[tabId] = retries
+        if (retries <= 15) {
+            scheduleTaskStep(tabId, 1000)
+        } else {
+            stopTask(tabId)
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
         }
     }
 
