@@ -291,6 +291,52 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(dp(24), dp(48)))
         content.addView(instagramRow, LinearLayout.LayoutParams(-1, -2))
+
+        val telegramRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(pale, 14)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                val telegramUrl = "https://t.me/mrfail_goru"
+                try {
+                    startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(telegramUrl)))
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Unable to open Telegram", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        val telegramIcon = TextView(this).apply {
+            text = "➤"
+            textSize = 25f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(36, 161, 222))
+                cornerRadius = dp(12).toFloat()
+            }
+        }
+        telegramRow.addView(telegramIcon, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val telegramLabel = TextView(this).apply {
+            text = "Message on Telegram"
+            textSize = 15f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(ink)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), 0, 0, 0)
+        }
+        telegramRow.addView(telegramLabel, LinearLayout.LayoutParams(0, dp(48), 1f))
+        telegramRow.addView(TextView(this).apply {
+            text = "›"
+            textSize = 28f
+            setTextColor(muted)
+            gravity = Gravity.CENTER
+        }, LinearLayout.LayoutParams(dp(24), dp(48)))
+        val telegramParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
+        content.addView(telegramRow, telegramParams)
         AlertDialog.Builder(this)
             .setTitle("Contact & Social Profiles")
             .setView(content)
