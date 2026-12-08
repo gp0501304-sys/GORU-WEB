@@ -201,9 +201,20 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(4), dp(12), dp(2))
         }
         tabHeading.addView(label("YOUR TABS", 11, muted, true), LinearLayout.LayoutParams(0, -2, 1f))
-        countLabel = label("10 / 20 TABS", 10, muted, true)
-        tabHeading.addView(countLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(8) })
-        tabHeading.addView(button("+ NEW TAB", true) { addTab("https://www.instagram.com/") }, LinearLayout.LayoutParams(dp(92).toInt(), dp(30).toInt()))
+        tabHeading.addView(button("‹ PREV", false) { moveTab(-1) }.apply {
+            textSize = 10f
+            contentDescription = "Go to previous tab"
+        }, LinearLayout.LayoutParams(dp(57).toInt(), dp(34).toInt()).apply { rightMargin = dp(4) })
+        tabHeading.addView(button("NEXT ›", true) { moveTab(1) }.apply {
+            textSize = 10f
+            contentDescription = "Go to next tab"
+        }, LinearLayout.LayoutParams(dp(57).toInt(), dp(34).toInt()).apply { rightMargin = dp(6) })
+        countLabel = label("10 / 40 TABS", 10, muted, true)
+        tabHeading.addView(countLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
+        tabHeading.addView(button("+", true) { addTab("https://www.instagram.com/") }.apply {
+            textSize = 19f
+            contentDescription = "Add new tab"
+        }, LinearLayout.LayoutParams(dp(34).toInt(), dp(34).toInt()))
         root.addView(tabHeading)
         val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         tabStrip = LinearLayout(this).apply {
@@ -466,6 +477,13 @@ class MainActivity : Activity() {
         address.setText(tabs.first { it.id == id }.web?.url ?: tabs.first { it.id == id }.url)
         renderTabs()
         saveTabs()
+    }
+
+    private fun moveTab(direction: Int) {
+        if (tabs.isEmpty()) return
+        val currentIndex = tabs.indexOfFirst { it.id == activeId }.let { if (it < 0) 0 else it }
+        val nextIndex = (currentIndex + direction + tabs.size) % tabs.size
+        activate(tabs[nextIndex].id)
     }
 
     private fun showActive() {
