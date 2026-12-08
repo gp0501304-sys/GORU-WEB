@@ -1265,6 +1265,7 @@ class MainActivity : Activity() {
         }
         var toolbarParams: FrameLayout.LayoutParams? = null
         var restoreButton: TextView? = null
+        var controllerHidden = false
         fun makeDraggable(view: View, params: FrameLayout.LayoutParams, onClick: (() -> Unit)? = null) {
             var downX = 0f
             var downY = 0f
@@ -1301,12 +1302,14 @@ class MainActivity : Activity() {
             }
         }
         fun showControllerAgain() {
+            controllerHidden = false
             restoreButton?.let { root.removeView(it) }
             restoreButton = null
             toolbar.visibility = View.VISIBLE
             if (!runningTasks.containsKey(0)) markers.forEach { it.visibility = View.VISIBLE }
         }
         fun hideController() {
+            controllerHidden = true
             toolbar.visibility = View.GONE
             markers.forEach { it.visibility = View.GONE }
             if (restoreButton != null) return
@@ -1405,7 +1408,7 @@ class MainActivity : Activity() {
         }
         control("■", 0xFFB3261E.toInt()) {
             stopTask(0)
-            markers.forEach { it.visibility = View.VISIBLE }
+            markers.forEach { it.visibility = if (controllerHidden) View.GONE else View.VISIBLE }
         }
         control("L", 0xFF455A64.toInt()) {
             markers.forEach { root.removeView(it) }
