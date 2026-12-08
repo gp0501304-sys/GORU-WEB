@@ -1340,14 +1340,14 @@ class MainActivity : Activity() {
                 val y = xy.getOrNull(1)?.toFloatOrNull() ?: return@forEachIndexed
                 val marker = TextView(this).apply {
                     text = (index + 1).toString()
-                    textSize = 20f
+                    textSize = 10f
                     gravity = Gravity.CENTER
                     typeface = Typeface.DEFAULT_BOLD
                     setTextColor(0xFFFF6D00.toInt())
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.OVAL
                         setColor(0x332196F3)
-                        setStroke(dp(3), 0xFF087ED1.toInt())
+                        setStroke(dp(1), 0xFF087ED1.toInt())
                     }
                     elevation = dp(16).toFloat()
                     contentDescription = "Autoclick point ${index + 1}. Tap to set interval"
@@ -1367,9 +1367,9 @@ class MainActivity : Activity() {
                             }.show()
                     }
                 }
-                val params = FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.LEFT).apply {
-                    leftMargin = (x - rootLocation[0] - dp(24)).toInt().coerceAtLeast(0)
-                    topMargin = (y - rootLocation[1] - dp(24)).toInt().coerceAtLeast(0)
+                val params = FrameLayout.LayoutParams(dp(24), dp(24), Gravity.TOP or Gravity.LEFT).apply {
+                    leftMargin = (x - rootLocation[0] - dp(12)).toInt().coerceAtLeast(0)
+                    topMargin = (y - rootLocation[1] - dp(12)).toInt().coerceAtLeast(0)
                 }
                 root.addView(marker, params)
                 markers.add(marker)
