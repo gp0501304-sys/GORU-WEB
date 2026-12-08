@@ -30,7 +30,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : Activity() {
-    private data class TaskAction(val kind: String, val selector: String, val value: String = "", val delayMs: Long = 1000L)
+    private data class TaskAction(val kind: String, val selector: String, val value: String = "", var delayMs: Long = 1000L)
     private data class SavedTask(val id: Long, val name: String, val actions: List<TaskAction>, val intervalMs: Long = 1000L, val textCondition: String = "", val imageCondition: String = "", val logic: String = "AND")
     private val taskHandler = Handler(Looper.getMainLooper())
     private val runningTasks = mutableMapOf<Int, SavedTask>()
