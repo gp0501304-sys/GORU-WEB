@@ -1113,7 +1113,7 @@ class MainActivity : Activity() {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     setPadding(dp(7), dp(3), dp(5), dp(3)); background = rounded(pale, 9)
                 }
-                row.addView(label("POINT \${index + 1}   X:\${p[0]}  Y:\${p[1]}", 12, ink, true), LinearLayout.LayoutParams(0, dp(38), 1f))
+                row.addView(label("POINT ${index + 1}   X:${p[0]}  Y:${p[1]}", 12, ink, true), LinearLayout.LayoutParams(0, dp(38), 1f))
                 row.addView(button("↑", false) {
                     if (index > 0) { val item = points.removeAt(index); points.add(index - 1, item); renderPoints() }
                 }, LinearLayout.LayoutParams(dp(38), dp(34)))
@@ -1128,7 +1128,7 @@ class MainActivity : Activity() {
         outer.addView(ScrollView(this).apply { addView(pointList) }, LinearLayout.LayoutParams(-1, dp(140)))
         outer.addView(button("+ ADD SCREEN POINT", true) {
             if (points.size >= 100) Toast.makeText(this, "Maximum 100 points per sequence", Toast.LENGTH_SHORT).show()
-            else pickScreenPoint { x, y -> points.add(TaskAction("screen", "\${x.toInt()},\${y.toInt()}")); renderPoints() }
+            else pickScreenPoint { x, y -> points.add(TaskAction("screen", "${x.toInt()},${y.toInt()}")); renderPoints() }
         }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6) })
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun renderSaved() {
@@ -1158,9 +1158,9 @@ class MainActivity : Activity() {
             if (points.isEmpty()) { Toast.makeText(this, "Add at least one screen point", Toast.LENGTH_SHORT).show(); return@button }
             val delay = interval.text.toString().toLongOrNull()?.coerceIn(50L, 60000L) ?: 1000L
             val tasks = savedTasks()
-            tasks.add(SavedTask(System.currentTimeMillis(), name.text.toString().ifBlank { "Sequence \${tasks.size + 1}" }, points.toList(), delay))
+            tasks.add(SavedTask(System.currentTimeMillis(), name.text.toString().ifBlank { "Sequence ${tasks.size + 1}" }, points.toList(), delay))
             saveTasks(tasks)
-            Toast.makeText(this, "Saved \${points.size} points • \${delay} ms interval", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Saved ${points.size} points • ${delay} ms interval", Toast.LENGTH_SHORT).show()
             dialog.dismiss()
             showClickManager()
         }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(7) })
