@@ -55,7 +55,7 @@ class MainActivity : Activity() {
     private var clearingAll = false
     private var nextId = 11
     private val defaultTabs = 10
-    private val maxTabs = 20
+    private val maxTabs = 40
     private lateinit var tabStrip: LinearLayout
     private lateinit var webHost: FrameLayout
     private lateinit var address: EditText
@@ -81,22 +81,42 @@ class MainActivity : Activity() {
         }
         buildUi()
         val p = getSharedPreferences("browser", MODE_PRIVATE)
-        // Always create ten fixed slots, each with its own persistent profile.
-        for (id in 1..defaultTabs) {
-            val profile = "whitetabs_profile_" + id
-            val tab = BrowserTab(
-                id, profile,
-                url = "https://www.instagram.com/",
-                jsEnabled = p.getBoolean("js_" + id, false),
-                jsAutoRun = p.getBoolean("js_auto_" + id, false)
-            )
-            tabs.add(tab)
-            createWeb(tab)
+        // Restore every saved tab (including tabs added by the user) after app restart.
+        // Only create the original ten starter tabs on a first launch with no saved session.
+        val savedCount = p.getInt("count", 0)
+        if (savedCount > 0) {
+            for (index in 0 until savedCount.coerceAtMost(maxTabs)) {
+                val id = p.getInt("id_" + index, index + 1)
+                val profile = p.getString("profile_" + index, "whitetabs_profile_" + id)
+                    ?: "whitetabs_profile_" + id
+                val url = p.getString("url_" + index, "https://www.instagram.com/")
+                    ?: "https://www.instagram.com/"
+                val tab = BrowserTab(
+                    id, profile, url = url,
+                    jsEnabled = p.getBoolean("js_" + id, false),
+                    jsAutoRun = p.getBoolean("js_auto_" + id, false)
+                )
+                tabs.add(tab)
+                createWeb(tab)
+            }
+        } else {
+            for (id in 1..defaultTabs) {
+                val tab = BrowserTab(
+                    id, "whitetabs_profile_" + id,
+                    url = "https://www.instagram.com/",
+                    jsEnabled = p.getBoolean("js_" + id, false),
+                    jsAutoRun = p.getBoolean("js_auto_" + id, false)
+                )
+                tabs.add(tab)
+                createWeb(tab)
+            }
         }
         nextId = (tabs.maxOfOrNull { it.id } ?: 0) + 1
-        activeId = p.getInt("active", 1).coerceIn(1, defaultTabs)
+        val savedActive = p.getInt("active", tabs.firstOrNull()?.id ?: 1)
+        activeId = if (tabs.any { it.id == savedActive }) savedActive else tabs.first().id
         showActive()
         renderTabs()
+        saveTabs()
     }
 
     private fun showUnsupported() {
@@ -1181,7 +1201,6 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         val w = currentWeb()
         if (w?.canGoBack() == true) w.goBack()
-        else if (tabs.size > 1) closeTab(activeId)
         else super.onBackPressed()
     }
 
