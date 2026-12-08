@@ -576,6 +576,101 @@ class MainActivity : Activity() {
             .show()
     }
 
+    companion object {
+        private const val REQUEST_EXPORT_SHEET = 7301
+        private const val REQUEST_IMPORT_SHEET = 7302
+    }
+
+    private fun spreadsheetCsv(data: JSONArray, columns: Int): String {
+        val rows = mutableListOf<String>()
+        for (i in 0 until data.length()) {
+            val row = data.optJSONArray(i) ?: JSONArray()
+            val fields = (0 until columns).map { column ->
+                val value = row.optString(column, "")
+                "\"" + value.replace("\"", "\"\"") + "\""
+            }
+            rows.add(fields.joinToString(","))
+        }
+        return rows.joinToString("\r\n")
+    }
+
+    private fun parseSpreadsheetCsv(csv: String): JSONArray {
+        val result = JSONArray()
+        var row = JSONArray()
+        val cell = StringBuilder()
+        var quoted = false
+        var i = 0
+        while (i < csv.length) {
+            val ch = csv[i]
+            when {
+                ch == '"' && quoted && i + 1 < csv.length && csv[i + 1] == '"' -> {
+                    cell.append('"'); i++
+                }
+                ch == '"' -> quoted = !quoted
+                ch == ',' && !quoted -> {
+                    row.put(cell.toString()); cell.setLength(0)
+                }
+                (ch == '\n' || ch == '\r') && !quoted -> {
+                    row.put(cell.toString()); cell.setLength(0)
+                    if (row.length() > 1 || row.optString(0).isNotEmpty()) result.put(row)
+                    row = JSONArray()
+                    if (ch == '\r' && i + 1 < csv.length && csv[i + 1] == '\n') i++
+                }
+                else -> cell.append(ch)
+            }
+            i++
+        }
+        if (cell.isNotEmpty() || row.length() > 0) {
+            row.put(cell.toString())
+            if (row.length() > 1 || row.optString(0).isNotEmpty()) result.put(row)
+        }
+        return result
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, dataIntent: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, dataIntent)
+        if (resultCode != RESULT_OK) return
+        val uri = dataIntent?.data ?: return
+        when (requestCode) {
+            REQUEST_EXPORT_SHEET -> {
+                try {
+                    val rows = spreadsheetData()
+                    val columns = getSharedPreferences("browser", MODE_PRIVATE)
+                        .getInt("floating_sheet_columns_v2", 2).coerceAtLeast(1)
+                    contentResolver.openOutputStream(uri)?.use { output ->
+                        output.write(spreadsheetCsv(rows, columns).toByteArray(Charsets.UTF_8))
+                    } ?: throw java.io.IOException("Unable to open destination")
+                    Toast.makeText(this, "Spreadsheet exported as CSV", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Export failed: " + (e.message ?: "file error"), Toast.LENGTH_LONG).show()
+                }
+            }
+            REQUEST_IMPORT_SHEET -> {
+                try {
+                    val csv = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: throw java.io.IOException("Unable to read selected file")
+                    val imported = parseSpreadsheetCsv(csv.removePrefix("\uFEFF"))
+                    if (imported.length() == 0) throw IllegalArgumentException("The selected CSV has no rows")
+                    var maxColumns = 1
+                    for (i in 0 until imported.length()) {
+                        val row = imported.optJSONArray(i) ?: JSONArray()
+                        maxColumns = maxOf(maxColumns, row.length())
+                    }
+                    if (imported.length() > 1000 || maxColumns > 12) {
+                        throw IllegalArgumentException("CSV limit is 1,000 rows and 12 columns")
+                    }
+                    getSharedPreferences("browser", MODE_PRIVATE).edit()
+                        .putInt("floating_sheet_columns_v2", maxColumns).apply()
+                    saveSpreadsheet(imported)
+                    Toast.makeText(this, "Imported " + imported.length() + " rows and " + maxColumns + " columns. Reopen the sheet to view.", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Import failed: " + (e.message ?: "invalid CSV"), Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     private fun showSpreadsheet() {
         val data = spreadsheetData()
         val prefs = getSharedPreferences("browser", MODE_PRIVATE)
@@ -732,10 +827,28 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(3) })
         outer.addView(columnActions, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(3) })
 
+        val fileActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fileActions.addView(actionButton("EXPORT CSV") {
+            val intent = android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                type = "text/csv"
+                putExtra(android.content.Intent.EXTRA_TITLE, "goru-spreadsheet.csv")
+            }
+            startActivityForResult(intent, REQUEST_EXPORT_SHEET)
+        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(3) })
+        fileActions.addView(actionButton("IMPORT CSV") {
+            val intent = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(android.content.Intent.EXTRA_MIME_TYPES, arrayOf("text/csv", "text/comma-separated-values", "application/vnd.ms-excel", "text/plain"))
+            }
+            startActivityForResult(intent, REQUEST_IMPORT_SHEET)
+        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(3) })
+        outer.addView(fileActions, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(3) })
+
         AlertDialog.Builder(this).setTitle("Goru Spreadsheet").setView(outer)
             .setNegativeButton("DONE", null).show()
     }
-
 
     private inner class ClickBridge(private val tabId: Int) {
         @JavascriptInterface
