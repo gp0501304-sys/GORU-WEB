@@ -54,8 +54,10 @@ class MainActivity : Activity() {
     private var clearingAll = false
     private var nextId = 11
     private val defaultTabs = 10
-    private val maxTabs = 40
+    private val maxTabs = 50
     private lateinit var tabStrip: LinearLayout
+    private lateinit var tabScroll: HorizontalScrollView
+    private lateinit var tabNameLabel: TextView
     private lateinit var webHost: FrameLayout
     private lateinit var address: EditText
     private lateinit var countLabel: TextView
@@ -199,7 +201,8 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(4), dp(12), dp(2))
         }
-        tabHeading.addView(label("YOUR TABS", 11, muted, true), LinearLayout.LayoutParams(0, -2, 1f))
+        tabNameLabel = label("New tab", 11, muted, true)
+        tabHeading.addView(tabNameLabel, LinearLayout.LayoutParams(0, -2, 1f))
         tabHeading.addView(button("‹ PREV", false) { moveTab(-1) }.apply {
             textSize = 10f
             contentDescription = "Go to previous tab"
@@ -215,13 +218,13 @@ class MainActivity : Activity() {
             contentDescription = "Add new tab"
         }, LinearLayout.LayoutParams(dp(34).toInt(), dp(34).toInt()))
         root.addView(tabHeading)
-        val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        tabScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         tabStrip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(10).toInt(), dp(5).toInt(), dp(10).toInt(), dp(9).toInt())
         }
-        scroll.addView(tabStrip)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, dp(76).toInt()))
+        tabScroll.addView(tabStrip)
+        root.addView(tabScroll, LinearLayout.LayoutParams(-1, dp(76).toInt()))
 
         webHost = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
         root.addView(webHost, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -288,6 +291,26 @@ class MainActivity : Activity() {
         webHost.addView(autoclickButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply {
             rightMargin = dp(16)
             bottomMargin = dp(210)
+        })
+        val nextTabButton = TextView(this).apply {
+            text = "NEXT"
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(navy2)
+                setStroke(dp(2), accent)
+            }
+            elevation = dp(8).toFloat()
+            contentDescription = "Switch to next browser tab"
+            setOnClickListener { moveTab(1) }
+        }
+        // Place the floating Next Tab shortcut directly above Autoclick.
+        webHost.addView(nextTabButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply {
+            rightMargin = dp(16)
+            bottomMargin = dp(274)
         })
         setContentView(root)
     }
@@ -513,6 +536,8 @@ class MainActivity : Activity() {
         if (!::tabStrip.isInitialized) return
         tabStrip.removeAllViews()
         countLabel.text = tabs.size.toString() + " / " + maxTabs + " TABS"
+        val activeTab = tabs.firstOrNull { it.id == activeId }
+        tabNameLabel.text = activeTab?.title?.takeIf { it.isNotBlank() }?.take(28) ?: "New tab"
         tabs.forEachIndexed { index, tab ->
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -544,6 +569,14 @@ class MainActivity : Activity() {
             }
             card.addView(clear, LinearLayout.LayoutParams(-1, dp(21)).apply { topMargin = dp(3) })
             tabStrip.addView(card, LinearLayout.LayoutParams(dp(124), dp(66)).apply { rightMargin = dp(7) })
+        }
+        // Keep the selected tab card visible even when it is beyond the initial viewport.
+        val activeIndex = tabs.indexOfFirst { it.id == activeId }
+        if (activeIndex >= 0) {
+            tabScroll.post {
+                val activeCard = tabStrip.getChildAt(activeIndex)
+                if (activeCard != null) tabScroll.smoothScrollTo((activeCard.left - dp(10)).coerceAtLeast(0), 0)
+            }
         }
     }
 
