@@ -52,6 +52,9 @@ import com.google.firebase.database.Query
 import com.google.firebase.database.ServerValue
 import com.google.firebase.database.ValueEventListener
 
+private const val REQUEST_EXPORT_AUTOCLICK = 7301
+private const val REQUEST_IMPORT_AUTOCLICK = 7302
+
 class MainActivity : Activity() {
     private data class TaskAction(val kind: String, val selector: String, val value: String = "", var delayMs: Long = 1000L)
     private data class SavedTask(val id: Long, val name: String, val actions: List<TaskAction>, val intervalMs: Long = 1000L, val textCondition: String = "", val imageCondition: String = "", val logic: String = "AND")
@@ -83,6 +86,8 @@ class MainActivity : Activity() {
     private var activeId = -1
     private var clearingAll = false
     private var floatingAutoClickerOpen = false
+    private var pendingAutoClickExport: (() -> String)? = null
+    private var pendingAutoClickImport: ((List<TaskAction>) -> Unit)? = null
     private var nextId = 11
     private val defaultTabs = 10
     private val maxTabs = 50
@@ -1763,6 +1768,91 @@ class MainActivity : Activity() {
     }
 
 
+    private fun exportAutoClickScript(json: String) {
+        val intent = android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(android.content.Intent.CATEGORY_OPENABLE)
+            type = "application/json"
+            putExtra(android.content.Intent.EXTRA_TITLE, "goru-autoclick-script.json")
+        }
+        pendingAutoClickExport = { json }
+        try {
+            startActivityForResult(intent, REQUEST_EXPORT_AUTOCLICK)
+        } catch (e: Exception) {
+            pendingAutoClickExport = null
+            Toast.makeText(this, "Unable to open file picker", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun importAutoClickScript(onImported: (List<TaskAction>) -> Unit) {
+        val intent = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(android.content.Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(android.content.Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain", "application/octet-stream"))
+        }
+        pendingAutoClickImport = onImported
+        try {
+            startActivityForResult(intent, REQUEST_IMPORT_AUTOCLICK)
+        } catch (e: Exception) {
+            pendingAutoClickImport = null
+            Toast.makeText(this, "Unable to open file picker", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != Activity.RESULT_OK || data?.data == null) {
+            if (requestCode == REQUEST_EXPORT_AUTOCLICK) pendingAutoClickExport = null
+            if (requestCode == REQUEST_IMPORT_AUTOCLICK) pendingAutoClickImport = null
+            return
+        }
+        val uri = data.data ?: return
+        when (requestCode) {
+            REQUEST_EXPORT_AUTOCLICK -> {
+                val json = pendingAutoClickExport?.invoke()
+                pendingAutoClickExport = null
+                if (json == null) return
+                try {
+                    contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json) }
+                        ?: throw IllegalStateException("Unable to write selected file")
+                    Toast.makeText(this, "Autoclick script exported", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Export failed: " + (e.message ?: "file error"), Toast.LENGTH_LONG).show()
+                }
+            }
+            REQUEST_IMPORT_AUTOCLICK -> {
+                val callback = pendingAutoClickImport
+                pendingAutoClickImport = null
+                if (callback == null) return
+                try {
+                    val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: throw IllegalStateException("Unable to read selected file")
+                    val root = JSONObject(raw)
+                    if (root.optInt("formatVersion", 0) != 1) throw IllegalArgumentException("Unsupported autoclick script format")
+                    val array = root.optJSONArray("actions") ?: throw IllegalArgumentException("Script has no actions")
+                    if (array.length() !in 1..100) throw IllegalArgumentException("Script must contain 1–100 points")
+                    val imported = mutableListOf<TaskAction>()
+                    for (i in 0 until array.length()) {
+                        val item = array.getJSONObject(i)
+                        val kind = item.optString("kind", "screen")
+                        val selector = item.optString("selector")
+                        val coords = selector.split(",")
+                        if (kind != "screen" || coords.size != 2 ||
+                            coords[0].trim().toFloatOrNull() == null || coords[1].trim().toFloatOrNull() == null) {
+                            throw IllegalArgumentException("Invalid click point at row " + (i + 1))
+                        }
+                        val delay = item.optLong("delayMs", 1000L).coerceIn(100L, 60000L)
+                        imported.add(TaskAction("screen", selector, "", delay))
+                    }
+                    callback(imported)
+                    Toast.makeText(this, "Imported " + imported.size + " autoclick point(s)", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Import failed: " + (e.message ?: "invalid file"), Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     /**
      * Floating multi-point autoclicker. Coordinates are screen coordinates and
      * taps are dispatched by GoruAccessibilityService as real Android gestures.
@@ -1971,6 +2061,27 @@ class MainActivity : Activity() {
                     saveTasks(tasks)
                     Toast.makeText(this, "Sequence saved globally", Toast.LENGTH_SHORT).show()
                 }.show()
+        }
+
+        control("E", 0xFF00695C.toInt()) {
+            if (points.isEmpty()) { Toast.makeText(this, "Add points before exporting", Toast.LENGTH_SHORT).show(); return@control }
+            val actions = JSONArray()
+            points.forEach { point ->
+                actions.put(JSONObject().put("kind", point.kind).put("selector", point.selector)
+                    .put("delayMs", point.delayMs.coerceIn(100L, 60000L)))
+            }
+            val script = JSONObject().put("format", "GORU_WEB_AUTOCLICK")
+                .put("formatVersion", 1).put("name", "GORU WEB autoclick script")
+                .put("actions", actions).toString(2)
+            exportAutoClickScript(script)
+        }
+        control("I", 0xFF0277BD.toInt()) {
+            importAutoClickScript { imported ->
+                points.clear()
+                points.addAll(imported)
+                refreshMarkers()
+                showControllerAgain()
+            }
         }
         control("×", 0xFF596273.toInt()) {
             stopTask(0)
