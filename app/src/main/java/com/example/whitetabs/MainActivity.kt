@@ -835,9 +835,13 @@ class MainActivity : Activity() {
                     val newSyncWord = sync.text.toString().trim()
                     val editedCode = code.text.toString()
                     row.syncWord = newSyncWord
-                    row.syncBaseCode = editedCode
+                    // Keep a reusable template: copied scripts may already contain the
+                    // previous script name where the sync word used to be.
+                    row.syncBaseCode = if (newSyncWord.isNotBlank())
+                        replaceSyncWord(editedCode, row.name.text.toString(), newSyncWord)
+                    else editedCode
                     row.code = if (newSyncWord.isNotBlank())
-                        replaceSyncWord(editedCode, newSyncWord, newName) else editedCode
+                        replaceSyncWord(row.syncBaseCode, newSyncWord, newName) else editedCode
                     row.name.text = newName
                     persistRows()
                 }.show()
@@ -877,7 +881,12 @@ class MainActivity : Activity() {
                 isFocusable = true
             }
             val toggle = CheckBox(this).apply { text = "ON"; isChecked = script.enabled; setTextColor(ink); textSize = 11f }
-            val row = ScriptEditorRow(name, toggle, script.code, script.syncWord, script.code)
+            // Rebuild the original sync template when adding/copying a script.
+            // The copied code may already have the previous script name substituted.
+            val syncTemplate = if (script.syncWord.isNotBlank())
+                replaceSyncWord(script.code, script.name, script.syncWord)
+            else script.code
+            val row = ScriptEditorRow(name, toggle, script.code, script.syncWord, syncTemplate)
             name.setOnClickListener { runOneScript(row) }
             name.setOnLongClickListener { renameScript(row); true }
             val edit = button("EDIT", false) { editScript(row) }.apply { textSize = 10f; minWidth = dp(48).toInt() }
