@@ -316,7 +316,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(accent) }
-            elevation = dp(8).toFloat().toFloat().toFloat()
+            elevation = dp(8).toFloat().toFloat().toFloat().toFloat()
             contentDescription = "Open floating spreadsheet"
             setOnClickListener { showSpreadsheet() }
         }
