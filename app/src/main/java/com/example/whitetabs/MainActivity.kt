@@ -1842,3 +1842,20 @@ private fun openAccessibilitySettings() {
     }
 
     @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        val w = currentWeb()
+        if (w?.canGoBack() == true) w.goBack()
+        else super.onBackPressed()
+    }
+
+    override fun onPause() {
+        saveTabs()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        // Do not pauseTimers() on tab switches; Android may still throttle background pages.
+        tabs.forEach { it.web?.destroy() }
+        super.onDestroy()
+    }
+}
