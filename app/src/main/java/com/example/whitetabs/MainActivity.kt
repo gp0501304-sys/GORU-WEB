@@ -67,6 +67,7 @@ class MainActivity : Activity() {
     private val tabs = mutableListOf<BrowserTab>()
     private var activeId = -1
     private var clearingAll = false
+    private var floatingAutoClickerOpen = false
     private var nextId = 11
     private val defaultTabs = 10
     private val maxTabs = 50
@@ -785,10 +786,14 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Turn on Allow custom JavaScript first", Toast.LENGTH_SHORT).show()
                 return
             }
-            // Selecting a script makes it the only enabled script in this tab.
-            rows.forEach { it.enabled.isChecked = (it === row) }
+            // Resolve the tapped row by its current position, persist the exclusive
+            // selection, then execute that exact saved entry (not a stale row value).
+            val selectedIndex = rows.indexOf(row)
+            if (selectedIndex < 0) return
+            rows.forEachIndexed { index, item -> item.enabled.isChecked = (index == selectedIndex) }
             persistRows()
-            if (row.code.isBlank()) {
+            val selectedScript = loadScripts(t.id).getOrNull(selectedIndex)
+            if (selectedScript == null || selectedScript.code.isBlank()) {
                 Toast.makeText(this, "Selected script is ON, but its code is empty", Toast.LENGTH_SHORT).show()
                 return
             }
@@ -798,10 +803,10 @@ class MainActivity : Activity() {
                 .putBoolean("js_click_run_" + t.id, clickRun.isChecked)
                 .putBoolean("js_" + t.id, t.jsEnabled)
                 .putBoolean("js_auto_" + t.id, t.jsAutoRun)
+                .putInt("js_selected_script_" + t.id, selectedIndex)
                 .apply()
-            persistRows()
-            t.web?.evaluateJavascript(row.code, null)
-            Toast.makeText(this, "Running: " + row.name.text, Toast.LENGTH_SHORT).show()
+            t.web?.evaluateJavascript(selectedScript.code, null)
+            Toast.makeText(this, "Running: " + selectedScript.name, Toast.LENGTH_SHORT).show()
             scriptDialog?.dismiss()
         }
 
@@ -1465,9 +1470,12 @@ class MainActivity : Activity() {
      * taps are dispatched by GoruAccessibilityService as real Android gestures.
      */
     private fun showFloatingAutoClicker() {
+        // Repeated taps on AUTO+ must not create duplicate floating controllers.
+        if (floatingAutoClickerOpen) return
         val points = mutableListOf<TaskAction>()
         val markers = mutableListOf<TextView>()
         val root = window.decorView as? ViewGroup ?: return
+        floatingAutoClickerOpen = true
         val rootLocation = IntArray(2)
         root.getLocationOnScreen(rootLocation)
         val toolbar = LinearLayout(this).apply {
@@ -1650,6 +1658,8 @@ class MainActivity : Activity() {
         control("L", 0xFF455A64.toInt()) {
             markers.forEach { root.removeView(it) }
             root.removeView(toolbar)
+            restoreButton?.let { root.removeView(it) }
+            floatingAutoClickerOpen = false
             showClickManager()
         }
         control("S", 0xFF6750A4.toInt()) {
@@ -1669,6 +1679,7 @@ class MainActivity : Activity() {
             markers.forEach { root.removeView(it) }
             restoreButton?.let { root.removeView(it) }
             root.removeView(toolbar)
+            floatingAutoClickerOpen = false
         }
         toolbarParams = FrameLayout.LayoutParams(dp(56), -2, Gravity.LEFT or Gravity.CENTER_VERTICAL).apply {
             leftMargin = dp(2)
