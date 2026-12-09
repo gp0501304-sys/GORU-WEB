@@ -61,7 +61,7 @@ class MainActivity : Activity() {
         var url: String = "https://www.instagram.com/accounts/login/?mtn",
         var web: WebView? = null,
         var jsEnabled: Boolean = true,
-        var jsAutoRun: Boolean = false
+        var jsAutoRun: Boolean = true
     )
 
     private val tabs = mutableListOf<BrowserTab>()
