@@ -52,7 +52,7 @@ class MainActivity : Activity() {
     private val runningIndexes = mutableMapOf<Int, Int>()
     private val taskCallbacks = mutableMapOf<Int, Runnable>()
     private val taskRetries = mutableMapOf<Int, Int>()
-    private data class JsScript(val name: String, val code: String, val enabled: Boolean = true)
+    private data class JsScript(val name: String, val code: String, val enabled: Boolean = true, val syncWord: String = "")
 
     private data class BrowserTab(
         val id: Int,
@@ -466,6 +466,10 @@ class MainActivity : Activity() {
         }
         val id = nextId++
         val tab = BrowserTab(id, "whitetabs_profile_" + id, url = url)
+        val previousTab = tabs.firstOrNull { it.id == activeId }
+        val previousFirstScript = previousTab?.let { loadScripts(it.id).firstOrNull() }
+        if (previousFirstScript != null) saveScripts(id, listOf(previousFirstScript.copy()))
+        else saveScripts(id, listOf(JsScript("Script 1", "", true)))
         tabs.add(tab)
         createWeb(tab)
         activate(id)
@@ -694,23 +698,24 @@ class MainActivity : Activity() {
             val array = JSONArray(raw)
             MutableList(array.length()) { i ->
                 val item = array.getJSONObject(i)
-                JsScript(item.optString("name", "Script " + (i + 1)), item.optString("code", ""), item.optBoolean("enabled", true))
+                JsScript(item.optString("name", "Script " + (i + 1)), item.optString("code", ""), item.optBoolean("enabled", true), item.optString("syncWord", ""))
             }
         } catch (_: Exception) { mutableListOf() }
     }
 
     private fun saveScripts(tabId: Int, scripts: List<JsScript>) {
         val array = JSONArray()
-        scripts.forEach { script -> array.put(JSONObject().put("name", script.name).put("code", script.code).put("enabled", script.enabled)) }
+        scripts.forEach { script -> array.put(JSONObject().put("name", script.name).put("code", script.code).put("enabled", script.enabled).put("syncWord", script.syncWord)) }
         getSharedPreferences("browser", MODE_PRIVATE).edit().putString("scripts_" + tabId, array.toString()).apply()
     }
 
-    private data class ScriptEditorRow(val name: EditText, val enabled: CheckBox, val code: EditText)
+    private data class ScriptEditorRow(val name: EditText, val enabled: CheckBox, var code: String, var syncWord: String)
 
-    // Updates only a dedicated JavaScript variable named "target"; all other code stays unchanged.
-    private fun syncNamedTarget(code: String, newName: String): String {
-        val pattern = Regex("""(?m)(\b(?:const|let|var)\s+target\s*=\s*|(?<![=!<>])\btarget\s*=\s*)["'][^"'\r\n]*["']""")
-        return pattern.replace(code) { match -> match.groupValues[1] + JSONObject.quote(newName) }
+    // Replace only the explicitly selected sync word, as a whole JavaScript identifier/word.
+    private fun replaceSyncWord(code: String, oldWord: String, newWord: String): String {
+        if (oldWord.isBlank()) return code
+        val pattern = Regex("(?<![A-Za-z0-9_$])" + Regex.escape(oldWord) + "(?![A-Za-z0-9_$])")
+        return pattern.replace(code) { newWord }
     }
 
     private fun showJavaScriptEditor() {
@@ -720,47 +725,60 @@ class MainActivity : Activity() {
         val auto = CheckBox(this).apply { text = "Autorun enabled scripts after every page load"; isChecked = t.jsAutoRun; setTextColor(ink) }
         outer.addView(master)
         outer.addView(auto)
-        outer.addView(label("Each script has its own ON/OFF switch. Only enabled scripts run.", 11, muted))
+        outer.addView(label("Tap EDIT to view or change script code. Use the sync word to link a word in the code to the script name.", 11, muted))
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val rows = mutableListOf<ScriptEditorRow>()
+        fun editScript(row: ScriptEditorRow) {
+            val editor = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(4)) }
+            val sync = EditText(this).apply { hint = "Word in code to sync with script name"; setSingleLine(true); textSize = 13f; setTextColor(ink); setText(row.syncWord); background = rounded(pale, 8); setPadding(dp(9), 0, dp(9), 0) }
+            val code = EditText(this).apply { hint = "Paste JavaScript code here"; gravity = Gravity.TOP or Gravity.START; minLines = 8; maxLines = 14; textSize = 12f; setTextColor(ink); setPadding(dp(9), dp(8), dp(9), dp(8)); background = rounded(pale, 8); setText(row.code) }
+            editor.addView(label("SYNC WORD (exact word to replace when the name changes)", 10, muted))
+            editor.addView(sync, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(4) })
+            editor.addView(code, LinearLayout.LayoutParams(-1, dp(220)).apply { topMargin = dp(7) })
+            AlertDialog.Builder(this).setTitle("EDIT • " + row.name.text.toString()).setView(editor)
+                .setNegativeButton("CANCEL", null).setPositiveButton("SAVE") { _, _ ->
+                    row.syncWord = sync.text.toString()
+                    row.code = code.text.toString()
+                }.show()
+        }
         fun addScript(script: JsScript) {
-            val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(9), dp(7), dp(9), dp(7)); background = rounded(pale, 10) }
-            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val card = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(5), dp(8), dp(5)); background = rounded(pale, 9) }
             val name = EditText(this).apply { setSingleLine(true); hint = "Script name"; textSize = 13f; setTextColor(ink); setText(script.name); background = rounded(Color.WHITE, 8); setPadding(dp(8), 0, dp(8), 0) }
-            val toggle = CheckBox(this).apply { text = "ON"; isChecked = script.enabled; setTextColor(ink); textSize = 12f }
-            top.addView(name, LinearLayout.LayoutParams(0, dp(40), 1f))
-            top.addView(toggle)
-            card.addView(top)
-            val code = EditText(this).apply { hint = "Paste JavaScript code here"; gravity = Gravity.TOP or Gravity.START; minLines = 4; maxLines = 7; textSize = 12f; setTextColor(ink); setPadding(dp(9), dp(8), dp(9), dp(8)); background = rounded(Color.WHITE, 8); setText(script.code) }
+            val toggle = CheckBox(this).apply { text = "ON"; isChecked = script.enabled; setTextColor(ink); textSize = 11f }
+            val edit = button("EDIT", false) { rows.firstOrNull { it.name === name }?.let { editScript(it) } }.apply { textSize = 10f; minWidth = dp(48).toInt() }
+            val row = ScriptEditorRow(name, toggle, script.code, script.syncWord)
             name.addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                    val renamed = syncNamedTarget(code.text.toString(), s?.toString().orEmpty())
-                    if (renamed != code.text.toString()) code.setText(renamed)
+                    val newName = s?.toString().orEmpty()
+                    if (row.syncWord.isNotBlank()) {
+                        row.code = replaceSyncWord(row.code, row.syncWord, newName)
+                        row.syncWord = newName
+                    }
                 }
                 override fun afterTextChanged(s: android.text.Editable?) {}
             })
-            card.addView(code, LinearLayout.LayoutParams(-1, dp(110)).apply { topMargin = dp(5) })
-            val remove = TextView(this).apply { text = "REMOVE SCRIPT"; textSize = 10f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(194, 65, 85)); gravity = Gravity.END or Gravity.CENTER_VERTICAL; setPadding(0, dp(5), 0, dp(2)); setOnClickListener { rows.removeAll { it.name === name }; list.removeView(card) } }
-            card.addView(remove)
-            rows.add(ScriptEditorRow(name, toggle, code))
-            list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
+            card.addView(name, LinearLayout.LayoutParams(0, dp(40), 1f))
+            card.addView(edit, LinearLayout.LayoutParams(dp(52), dp(38)).apply { leftMargin = dp(4) })
+            card.addView(toggle)
+            rows.add(row)
+            list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
         }
         loadScripts(t.id).forEach { addScript(it) }
         if (rows.isEmpty()) addScript(JsScript("Script 1", "", true))
         val scroll = ScrollView(this).apply { addView(list) }
         outer.addView(scroll, LinearLayout.LayoutParams(-1, dp(330)).apply { topMargin = dp(6) })
         outer.addView(button("+ ADD JAVASCRIPT (COPY LAST)", true) {
-            val previous = rows.lastOrNull()?.let { JsScript(it.name.text.toString(), it.code.text.toString(), it.enabled.isChecked) }
+            val previous = rows.lastOrNull()?.let { JsScript(it.name.text.toString(), it.code, it.enabled.isChecked, it.syncWord) }
                 ?: JsScript("Script 1", "", true)
-            addScript(JsScript(previous.name + " Copy", previous.code, previous.enabled))
+            addScript(JsScript(previous.name + " Copy", previous.code, previous.enabled, previous.syncWord))
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(5) })
         val dialog = AlertDialog.Builder(this).setTitle("TAB " + (tabs.indexOf(t) + 1) + " • JavaScript").setView(outer).setNegativeButton("CLOSE", null).setNeutralButton("SAVE", null).setPositiveButton("RUN ENABLED", null).create()
         fun persist() {
             t.jsEnabled = master.isChecked
             t.jsAutoRun = auto.isChecked
-            val scripts = rows.mapIndexed { i, row -> JsScript(row.name.text.toString().ifBlank { "Script " + (i + 1) }, row.code.text.toString(), row.enabled.isChecked) }
+            val scripts = rows.mapIndexed { i, row -> JsScript(row.name.text.toString().ifBlank { "Script " + (i + 1) }, row.code, row.enabled.isChecked, row.syncWord) }
             saveScripts(t.id, scripts)
             getSharedPreferences("browser", MODE_PRIVATE).edit().putBoolean("js_" + t.id, t.jsEnabled).putBoolean("js_auto_" + t.id, t.jsAutoRun).remove("code_" + t.id).apply()
         }
