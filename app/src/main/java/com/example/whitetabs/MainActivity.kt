@@ -316,7 +316,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(accent) }
-            elevation = dp(8).toFloat()
+            elevation = dp(8).toFloat().toFloat()
             contentDescription = "Open floating spreadsheet"
             setOnClickListener { showSpreadsheet() }
         }
@@ -2696,7 +2696,7 @@ private fun openAccessibilitySettings() {
             maxLines = 3
             elevation = dp(8)
             alpha = 0f
-            translationY = -dp(12)
+            translationY = -dp(12).toFloat()
             isClickable = false
             isFocusable = false
         }
@@ -2718,7 +2718,7 @@ private fun openAccessibilitySettings() {
             if (popup.parent === stack) {
                 popup.animate()
                     .alpha(0f)
-                    .translationY(-dp(10))
+                    .translationY(-dp(10).toFloat())
                     .setDuration(280L)
                     .withEndAction {
                         if (popup.parent === stack) stack.removeView(popup)
