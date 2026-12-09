@@ -2303,7 +2303,7 @@ private fun openAccessibilitySettings() {
                 // Remove every message at or before the oldest item in the
                 // 81-message window. Normally this removes all excess history
                 // in one batch rather than repeatedly downloading the chat.
-                chatRef.orderByChild("createdAt").endAt(oldestKeptBoundary).get()
+                chatRef.orderByChild("createdAt").endAt(oldestKeptBoundary.toDouble()).get()
                     .addOnSuccessListener { oldMessages ->
                         val removals = HashMap<String, Any?>()
                         oldMessages.children.forEach { message ->
