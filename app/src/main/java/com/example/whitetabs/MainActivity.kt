@@ -213,17 +213,19 @@ class MainActivity : Activity() {
         true
     } catch (_: Exception) { false }
 
-    private fun readTelegramToken(): String? = try {
-        val encoded = getSharedPreferences("telegram_secure", MODE_PRIVATE)
-            .getString("encrypted_token", null) ?: return null
-        val combined = Base64.decode(encoded, Base64.NO_WRAP)
-        if (combined.size <= 12) return null
-        val iv = combined.copyOfRange(0, 12)
-        val encrypted = combined.copyOfRange(12, combined.size)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, telegramSecretKey(), GCMParameterSpec(128, iv))
-        String(cipher.doFinal(encrypted), Charsets.UTF_8)
-    } catch (_: Exception) { null }
+    private fun readTelegramToken(): String? {
+        return try {
+            val encoded = getSharedPreferences("telegram_secure", MODE_PRIVATE)
+                .getString("encrypted_token", null) ?: return null
+            val combined = Base64.decode(encoded, Base64.NO_WRAP)
+            if (combined.size <= 12) return null
+            val iv = combined.copyOfRange(0, 12)
+            val encrypted = combined.copyOfRange(12, combined.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, telegramSecretKey(), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(encrypted), Charsets.UTF_8)
+        } catch (_: Exception) { null }
+    }
 
     private fun startTelegramMonitor() {
         if (telegramRunning) return
@@ -275,7 +277,7 @@ class MainActivity : Activity() {
                         val chat = msg.optJSONObject("chat") ?: continue
                         val type = chat.optString("type", "")
                         if (initialized && (type == "group" || type == "supergroup")) {
-                            taskHandler.post { vibrateForTelegramMessage() }
+                            taskHandler.post { if (telegramRunning) vibrateForTelegramMessage() }
                         }
                     }
                     if (!initialized) {
