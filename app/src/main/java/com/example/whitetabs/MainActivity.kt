@@ -60,8 +60,8 @@ class MainActivity : Activity() {
         var title: String = "New tab",
         var url: String = "https://www.instagram.com/accounts/login/?mtn",
         var web: WebView? = null,
-        var jsEnabled: Boolean = true,
-        var jsAutoRun: Boolean = true
+        var jsEnabled: Boolean = false,
+        var jsAutoRun: Boolean = false
     )
 
     private val tabs = mutableListOf<BrowserTab>()
@@ -109,8 +109,8 @@ class MainActivity : Activity() {
                     ?: "https://www.instagram.com/accounts/login/?mtn"
                 val tab = BrowserTab(
                     id, profile, url = url,
-                    jsEnabled = p.getBoolean("js_" + id, true),
-                    jsAutoRun = p.getBoolean("js_auto_" + id, true)
+                    jsEnabled = p.getBoolean("js_" + id, false),
+                    jsAutoRun = p.getBoolean("js_auto_" + id, false)
                 )
                 tabs.add(tab)
                 createWeb(tab)
@@ -120,12 +120,23 @@ class MainActivity : Activity() {
                 val tab = BrowserTab(
                     id, "whitetabs_profile_" + id,
                     url = "https://www.instagram.com/accounts/login/?mtn",
-                    jsEnabled = p.getBoolean("js_" + id, true),
-                    jsAutoRun = p.getBoolean("js_auto_" + id, true)
+                    jsEnabled = p.getBoolean("js_" + id, false),
+                    jsAutoRun = p.getBoolean("js_auto_" + id, false)
                 )
                 tabs.add(tab)
                 createWeb(tab)
             }
+        }
+        // One-time migration: the previous release defaulted both JavaScript switches ON.
+        // Turn them OFF once for existing tabs, then preserve the user's later choices.
+        if (!p.getBoolean("js_defaults_off_v1", false)) {
+            tabs.forEach { tab -> tab.jsEnabled = false; tab.jsAutoRun = false }
+            val migration = p.edit()
+            tabs.forEach { tab ->
+                migration.putBoolean("js_" + tab.id, false)
+                migration.putBoolean("js_auto_" + tab.id, false)
+            }
+            migration.putBoolean("js_defaults_off_v1", true).apply()
         }
         nextId = (tabs.maxOfOrNull { it.id } ?: 0) + 1
         val savedActive = p.getInt("active", tabs.firstOrNull()?.id ?: 1)
