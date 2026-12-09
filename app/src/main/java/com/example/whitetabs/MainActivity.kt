@@ -722,10 +722,27 @@ class MainActivity : Activity() {
         }
         return try {
             val array = JSONArray(raw)
-            MutableList(array.length()) { i ->
+            val loaded = MutableList(array.length()) { i ->
                 val item = array.getJSONObject(i)
                 JsScript(item.optString("name", "Script " + (i + 1)), item.optString("code", ""), item.optBoolean("enabled", true), item.optString("syncWord", ""), item.optString("syncBaseCode", ""))
             }
+            // Migrate scripts saved by older builds: copied rows may contain the
+            // source script's name instead of their own name, and had no saved template.
+            loaded.map { script ->
+                if (script.syncWord.isBlank() || script.syncBaseCode.isNotEmpty()) return@map script
+                val siblingTemplate = loaded.firstOrNull { candidate ->
+                    candidate !== script && candidate.syncWord == script.syncWord &&
+                        candidate.syncWord.isNotBlank() &&
+                        (candidate.syncBaseCode.isNotEmpty() ||
+                            candidate.code.contains(candidate.syncWord) ||
+                            candidate.code.contains(candidate.name))
+                }?.let { candidate ->
+                    candidate.syncBaseCode.takeIf { it.isNotEmpty() }
+                        ?: replaceSyncWord(candidate.code, candidate.name, candidate.syncWord)
+                }
+                val ownTemplate = replaceSyncWord(script.code, script.name, script.syncWord)
+                script.copy(syncBaseCode = siblingTemplate ?: ownTemplate)
+            }.toMutableList()
         } catch (_: Exception) { mutableListOf() }
     }
 
