@@ -785,12 +785,11 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "Turn on Allow custom JavaScript first", Toast.LENGTH_SHORT).show()
                 return
             }
-            if (!row.enabled.isChecked) {
-                Toast.makeText(this, "Turn this script ON first", Toast.LENGTH_SHORT).show()
-                return
-            }
+            // Selecting a script makes it the only enabled script in this tab.
+            rows.forEach { it.enabled.isChecked = (it === row) }
+            persistRows()
             if (row.code.isBlank()) {
-                Toast.makeText(this, "This script is empty", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Selected script is ON, but its code is empty", Toast.LENGTH_SHORT).show()
                 return
             }
             t.jsEnabled = master.isChecked
