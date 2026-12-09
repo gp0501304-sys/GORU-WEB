@@ -2378,7 +2378,7 @@ private fun openAccessibilitySettings() {
                 val enteredHash = java.security.MessageDigest.getInstance("SHA-256")
                     .digest(passwordField.text.toString().toByteArray())
                     .joinToString("") { byte -> "%02x".format(byte) }
-                if (enteredHash == "d3fb9d4969b2666e6527fafd0b8029faaa5fc50e9abea5833681dc9155c2ed6b") {
+                if (enteredHash == "ece53501e74e15972cf3ef3e01d1b36777995f5512a62a7fadf95cd8ba7bfdba") {
                     dialog.dismiss()
                     showAdminPanel()
                 } else {
