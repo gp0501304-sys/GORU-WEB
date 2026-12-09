@@ -2280,7 +2280,49 @@ private fun openAccessibilitySettings() {
         }
     }
 
+    private var chatCleanupInProgress = false
+
+    // Keep Firebase chat storage bounded to the newest 80 messages.
+    // Runs when the community initializes and after a message is sent.
+    private fun trimChatToLatest80() {
+        if (chatCleanupInProgress || liveUid == null) return
+        chatCleanupInProgress = true
+        val chatRef = liveDatabase.getReference("chat")
+        chatRef.orderByChild("createdAt").limitToLast(81).get()
+            .addOnSuccessListener { recent ->
+                if (recent.childrenCount <= 80L) {
+                    chatCleanupInProgress = false
+                    return@addOnSuccessListener
+                }
+                val oldestKeptBoundary = recent.children.firstOrNull()
+                    ?.child("createdAt")?.getValue(Long::class.java)
+                if (oldestKeptBoundary == null) {
+                    chatCleanupInProgress = false
+                    return@addOnSuccessListener
+                }
+                // Remove every message at or before the oldest item in the
+                // 81-message window. Normally this removes all excess history
+                // in one batch rather than repeatedly downloading the chat.
+                chatRef.orderByChild("createdAt").endAt(oldestKeptBoundary).get()
+                    .addOnSuccessListener { oldMessages ->
+                        val removals = HashMap<String, Any?>()
+                        oldMessages.children.forEach { message ->
+                            message.key?.let { removals[it] = null }
+                        }
+                        if (removals.isEmpty()) {
+                            chatCleanupInProgress = false
+                        } else {
+                            chatRef.updateChildren(removals)
+                                .addOnCompleteListener { chatCleanupInProgress = false }
+                        }
+                    }
+                    .addOnFailureListener { chatCleanupInProgress = false }
+            }
+            .addOnFailureListener { chatCleanupInProgress = false }
+    }
+
     private fun attachChatNotifications() {
+        trimChatToLatest80()
         if (notificationChatListener != null) return
         val query = liveDatabase.getReference("chat").limitToLast(1)
         query.get().addOnSuccessListener { initial ->
@@ -2605,7 +2647,9 @@ private fun openAccessibilitySettings() {
                                             "text" to text,
                                             "createdAt" to ServerValue.TIMESTAMP
                                         )
-                                    ).addOnFailureListener {
+                                    ).addOnSuccessListener {
+                                        trimChatToLatest80()
+                                    }.addOnFailureListener {
                                         Toast.makeText(this, "Message not sent. Check database rules.", Toast.LENGTH_LONG).show()
                                     }
                                 }
