@@ -60,7 +60,7 @@ class MainActivity : Activity() {
         var title: String = "New tab",
         var url: String = "https://www.instagram.com/accounts/login/?mtn",
         var web: WebView? = null,
-        var jsEnabled: Boolean = false,
+        var jsEnabled: Boolean = true,
         var jsAutoRun: Boolean = false
     )
 
@@ -109,8 +109,8 @@ class MainActivity : Activity() {
                     ?: "https://www.instagram.com/accounts/login/?mtn"
                 val tab = BrowserTab(
                     id, profile, url = url,
-                    jsEnabled = p.getBoolean("js_" + id, false),
-                    jsAutoRun = p.getBoolean("js_auto_" + id, false)
+                    jsEnabled = p.getBoolean("js_" + id, true),
+                    jsAutoRun = p.getBoolean("js_auto_" + id, true)
                 )
                 tabs.add(tab)
                 createWeb(tab)
@@ -120,8 +120,8 @@ class MainActivity : Activity() {
                 val tab = BrowserTab(
                     id, "whitetabs_profile_" + id,
                     url = "https://www.instagram.com/accounts/login/?mtn",
-                    jsEnabled = p.getBoolean("js_" + id, false),
-                    jsAutoRun = p.getBoolean("js_auto_" + id, false)
+                    jsEnabled = p.getBoolean("js_" + id, true),
+                    jsAutoRun = p.getBoolean("js_auto_" + id, true)
                 )
                 tabs.add(tab)
                 createWeb(tab)
@@ -707,6 +707,12 @@ class MainActivity : Activity() {
 
     private data class ScriptEditorRow(val name: EditText, val enabled: CheckBox, val code: EditText)
 
+    // Updates only a dedicated JavaScript variable named "target"; all other code stays unchanged.
+    private fun syncNamedTarget(code: String, newName: String): String {
+        val pattern = Regex("""(?m)(\b(?:const|let|var)\s+target\s*=\s*|(?<![=!<>])\btarget\s*=\s*)["'][^"'\r\n]*["']""")
+        return pattern.replace(code) { match -> match.groupValues[1] + JSONObject.quote(newName) }
+    }
+
     private fun showJavaScriptEditor() {
         val t = tabs.firstOrNull { it.id == activeId } ?: return
         val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(6), dp(14), dp(4)) }
@@ -726,6 +732,14 @@ class MainActivity : Activity() {
             top.addView(toggle)
             card.addView(top)
             val code = EditText(this).apply { hint = "Paste JavaScript code here"; gravity = Gravity.TOP or Gravity.START; minLines = 4; maxLines = 7; textSize = 12f; setTextColor(ink); setPadding(dp(9), dp(8), dp(9), dp(8)); background = rounded(Color.WHITE, 8); setText(script.code) }
+            name.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                    val renamed = syncNamedTarget(code.text.toString(), s?.toString().orEmpty())
+                    if (renamed != code.text.toString()) code.setText(renamed)
+                }
+                override fun afterTextChanged(s: android.text.Editable?) {}
+            })
             card.addView(code, LinearLayout.LayoutParams(-1, dp(110)).apply { topMargin = dp(5) })
             val remove = TextView(this).apply { text = "REMOVE SCRIPT"; textSize = 10f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(194, 65, 85)); gravity = Gravity.END or Gravity.CENTER_VERTICAL; setPadding(0, dp(5), 0, dp(2)); setOnClickListener { rows.removeAll { it.name === name }; list.removeView(card) } }
             card.addView(remove)
@@ -736,7 +750,12 @@ class MainActivity : Activity() {
         if (rows.isEmpty()) addScript(JsScript("Script 1", "", true))
         val scroll = ScrollView(this).apply { addView(list) }
         outer.addView(scroll, LinearLayout.LayoutParams(-1, dp(330)).apply { topMargin = dp(6) })
-        outer.addView(button("+ ADD JAVASCRIPT", true) { addScript(JsScript("Script " + (rows.size + 1), "", true)) }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(5) })
+        outer.addView(button("+ ADD JAVASCRIPT (COPY LAST)", true) {
+            val previous = rows.lastOrNull()?.let { JsScript(it.name.text.toString(), it.code.text.toString(), it.enabled.isChecked) }
+                ?: JsScript("Script 1", "", true)
+            addScript(JsScript(previous.name + " Copy", previous.code, previous.enabled))
+            scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(5) })
         val dialog = AlertDialog.Builder(this).setTitle("TAB " + (tabs.indexOf(t) + 1) + " • JavaScript").setView(outer).setNegativeButton("CLOSE", null).setNeutralButton("SAVE", null).setPositiveButton("RUN ENABLED", null).create()
         fun persist() {
             t.jsEnabled = master.isChecked
@@ -1657,6 +1676,7 @@ private fun openAccessibilitySettings() {
             p.putString("profile_" + i, t.profile)
             p.putString("url_" + i, t.web?.url ?: t.url)
             p.putBoolean("js_" + t.id, t.jsEnabled)
+            p.putBoolean("js_auto_" + t.id, t.jsAutoRun)
         }
         p.apply()
     }
