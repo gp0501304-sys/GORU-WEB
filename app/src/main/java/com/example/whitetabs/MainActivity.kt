@@ -1318,6 +1318,7 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, dataIntent: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, dataIntent)
+        if (handleAutoClickActivityResult(requestCode, resultCode, dataIntent)) return
         if (resultCode != RESULT_OK) return
         val uri = dataIntent?.data ?: return
         when (requestCode) {
@@ -1798,20 +1799,19 @@ class MainActivity : Activity() {
         }
     }
 
-    @Suppress("DEPRECATION")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
+    private fun handleAutoClickActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?): Boolean {
+        if (requestCode != REQUEST_EXPORT_AUTOCLICK && requestCode != REQUEST_IMPORT_AUTOCLICK) return false
         if (resultCode != Activity.RESULT_OK || data?.data == null) {
             if (requestCode == REQUEST_EXPORT_AUTOCLICK) pendingAutoClickExport = null
             if (requestCode == REQUEST_IMPORT_AUTOCLICK) pendingAutoClickImport = null
-            return
+            return true
         }
-        val uri = data.data ?: return
+        val uri = data.data ?: return true
         when (requestCode) {
             REQUEST_EXPORT_AUTOCLICK -> {
                 val json = pendingAutoClickExport?.invoke()
                 pendingAutoClickExport = null
-                if (json == null) return
+                if (json == null) return true
                 try {
                     contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(json) }
                         ?: throw IllegalStateException("Unable to write selected file")
@@ -1823,7 +1823,7 @@ class MainActivity : Activity() {
             REQUEST_IMPORT_AUTOCLICK -> {
                 val callback = pendingAutoClickImport
                 pendingAutoClickImport = null
-                if (callback == null) return
+                if (callback == null) return true
                 try {
                     val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
                         ?: throw IllegalStateException("Unable to read selected file")
@@ -1851,6 +1851,7 @@ class MainActivity : Activity() {
                 }
             }
         }
+        return true
     }
 
     /**
