@@ -43,16 +43,31 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ExecutorService
 import org.json.JSONArray
 import org.json.JSONObject
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.database.ChildEventListener
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.Query
+import com.google.firebase.database.ServerValue
+import com.google.firebase.database.ValueEventListener
 
 class MainActivity : Activity() {
     private data class TaskAction(val kind: String, val selector: String, val value: String = "", var delayMs: Long = 1000L)
     private data class SavedTask(val id: Long, val name: String, val actions: List<TaskAction>, val intervalMs: Long = 1000L, val textCondition: String = "", val imageCondition: String = "", val logic: String = "AND")
     private val taskHandler = Handler(Looper.getMainLooper())
+    private val cloudBackupHandler = Handler(Looper.getMainLooper())
+    private val cloudBackupExecutor = Executors.newSingleThreadExecutor()
+    private var restoringCloudBackup = false
+    private val cloudBackupListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key != CLOUD_BACKUP_URI_KEY && !restoringCloudBackup) scheduleCloudBackup()
+    }
+    private val cloudBackupRunnable = Runnable { scheduleCloudBackupWrite() }
     private val runningTasks = mutableMapOf<Int, SavedTask>()
     private val runningIndexes = mutableMapOf<Int, Int>()
     private val taskCallbacks = mutableMapOf<Int, Runnable>()
     private val taskRetries = mutableMapOf<Int, Int>()
-    private data class JsScript(val name: String, val code: String, val enabled: Boolean = true)
+    private data class JsScript(val name: String, val code: String, val enabled: Boolean = true, val syncWord: String = "", val syncBaseCode: String = "")
 
     private data class BrowserTab(
         val id: Int,
@@ -60,13 +75,14 @@ class MainActivity : Activity() {
         var title: String = "New tab",
         var url: String = "https://www.instagram.com/accounts/login/?mtn",
         var web: WebView? = null,
-        var jsEnabled: Boolean = false,
-        var jsAutoRun: Boolean = false
+        var jsEnabled: Boolean = true,
+        var jsAutoRun: Boolean = true
     )
 
     private val tabs = mutableListOf<BrowserTab>()
     private var activeId = -1
     private var clearingAll = false
+    private var floatingAutoClickerOpen = false
     private var nextId = 11
     private val defaultTabs = 10
     private val maxTabs = 50
@@ -84,6 +100,23 @@ class MainActivity : Activity() {
     private val muted = Color.rgb(116, 126, 148)
     private val pale = Color.rgb(243, 245, 251)
     private val dp: Float get() = resources.displayMetrics.density
+
+    private val presenceHandler = Handler(Looper.getMainLooper())
+    private val firebaseAuth by lazy { FirebaseAuth.getInstance() }
+    private val liveDatabase by lazy { FirebaseDatabase.getInstance("https://goru-web-default-rtdb.firebaseio.com/") }
+    private var liveUid: String? = null
+    private var liveName: String = ""
+    private var liveUsersListener: ValueEventListener? = null
+    private var liveChatListener: ChildEventListener? = null
+    private var liveChatQuery: Query? = null
+    private var liveChatDialog: AlertDialog? = null
+    private var liveChatMessages: LinearLayout? = null
+    private var liveChatScroll: ScrollView? = null
+    private var liveChatOpen = false
+    private var chatPopupStack: LinearLayout? = null
+    private var notificationChatListener: ChildEventListener? = null
+    private var notificationInitialized = false
+    private var connectedListener: ValueEventListener? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -109,8 +142,8 @@ class MainActivity : Activity() {
                     ?: "https://www.instagram.com/accounts/login/?mtn"
                 val tab = BrowserTab(
                     id, profile, url = url,
-                    jsEnabled = p.getBoolean("js_" + id, false),
-                    jsAutoRun = p.getBoolean("js_auto_" + id, false)
+                    jsEnabled = p.getBoolean("js_" + id, true),
+                    jsAutoRun = p.getBoolean("js_auto_" + id, true)
                 )
                 tabs.add(tab)
                 createWeb(tab)
@@ -120,12 +153,23 @@ class MainActivity : Activity() {
                 val tab = BrowserTab(
                     id, "whitetabs_profile_" + id,
                     url = "https://www.instagram.com/accounts/login/?mtn",
-                    jsEnabled = p.getBoolean("js_" + id, false),
-                    jsAutoRun = p.getBoolean("js_auto_" + id, false)
+                    jsEnabled = p.getBoolean("js_" + id, true),
+                    jsAutoRun = p.getBoolean("js_auto_" + id, true)
                 )
                 tabs.add(tab)
                 createWeb(tab)
             }
+        }
+        // One-time migration: enable custom JavaScript and autorun by default.
+        // Users can still turn either setting OFF independently in the JavaScript panel.
+        if (!p.getBoolean("js_defaults_on_v2", false)) {
+            tabs.forEach { tab -> tab.jsEnabled = true; tab.jsAutoRun = true }
+            val migration = p.edit()
+            tabs.forEach { tab ->
+                migration.putBoolean("js_" + tab.id, true)
+                migration.putBoolean("js_auto_" + tab.id, true)
+            }
+            migration.putBoolean("js_defaults_on_v2", true).apply()
         }
         nextId = (tabs.maxOfOrNull { it.id } ?: 0) + 1
         val savedActive = p.getInt("active", tabs.firstOrNull()?.id ?: 1)
@@ -133,6 +177,9 @@ class MainActivity : Activity() {
         showActive()
         renderTabs()
         saveTabs()
+        getSharedPreferences("browser", MODE_PRIVATE)
+            .registerOnSharedPreferenceChangeListener(cloudBackupListener)
+        initializeLiveCommunity()
     }
 
 
@@ -175,11 +222,17 @@ class MainActivity : Activity() {
         // Compact navigation toolbar shares this row with a short address field.
         // The address field occupies approximately one quarter of the screen width.
         addressRow.addView(address, LinearLayout.LayoutParams(
-            (resources.displayMetrics.widthPixels / 4 - dp(8)).coerceAtLeast(dp(72)),
+            (resources.displayMetrics.widthPixels / 5 - dp(8)).coerceAtLeast(dp(58)),
             dp(42).toInt()
         ))
         addressRow.addView(button("GO", true) { navigate() },
-            LinearLayout.LayoutParams(dp(34).toInt(), dp(40).toInt()).apply { leftMargin = dp(4).toInt() })
+            LinearLayout.LayoutParams(dp(30).toInt(), dp(40).toInt()).apply { leftMargin = dp(3).toInt() })
+        addressRow.addView(button("COOKIE", false) { showPageCookies() }.apply {
+            textSize = 8f
+            contentDescription = "View and copy cookies for the current webpage"
+        }, LinearLayout.LayoutParams(dp(46).toInt(), dp(40).toInt()).apply {
+            leftMargin = dp(3).toInt()
+        })
 
         fun tool(text: String, width: Int, primary: Boolean = false, action: () -> Unit) {
             val b = button(text, primary, action).apply {
@@ -198,12 +251,12 @@ class MainActivity : Activity() {
                 leftMargin = dp(3).toInt()
             })
         }
-        tool("‹", 29) { currentWeb()?.let { if (it.canGoBack()) it.goBack() } }
-        tool("›", 29) { currentWeb()?.let { if (it.canGoForward()) it.goForward() } }
-        tool("↻", 30) { currentWeb()?.reload() }
-        tool("JS", 38, true) { showJavaScriptEditor() }
-        tool("CLR", 36) { clearTab(activeId) }
-        tool("ALL", 42, true) { confirmClearAll() }
+        tool("‹", 24) { currentWeb()?.let { if (it.canGoBack()) it.goBack() } }
+        tool("›", 24) { currentWeb()?.let { if (it.canGoForward()) it.goForward() } }
+        tool("↻", 24) { currentWeb()?.reload() }
+        tool("AUTO+", 34, true) { showFloatingAutoClicker() }
+        tool("CLR", 30) { clearTab(activeId) }
+        tool("ALL", 34, true) { confirmClearAll() }
         root.addView(addressRow)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -229,6 +282,18 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(57).toInt(), dp(34).toInt()).apply { rightMargin = dp(6) })
         countLabel = label("10 / 40 TABS", 10, muted, true)
         tabHeading.addView(countLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
+        tabHeading.addView(button("LIVE", true) { showLiveUsers() }.apply {
+            textSize = 10f
+            contentDescription = "Live users and public chat"
+        }, LinearLayout.LayoutParams(dp(48).toInt(), dp(34).toInt()).apply { rightMargin = dp(4) })
+        tabHeading.addView(button("ADMIN", false) { showAdminPasswordPrompt() }.apply {
+            textSize = 9f
+            contentDescription = "Open password-protected Admin Panel"
+        }, LinearLayout.LayoutParams(dp(48).toInt(), dp(34).toInt()).apply { rightMargin = dp(4) })
+        tabHeading.addView(button("☁", false) { showCloudBackupOptions() }.apply {
+            textSize = 18f
+            contentDescription = "Google Drive backup and restore"
+        }, LinearLayout.LayoutParams(dp(34).toInt(), dp(34).toInt()).apply { rightMargin = dp(4) })
         tabHeading.addView(button("+", true) { addTab("https://www.instagram.com/accounts/login/?mtn") }.apply {
             textSize = 19f
             contentDescription = "Add new tab"
@@ -289,7 +354,7 @@ class MainActivity : Activity() {
             bottomMargin = dp(146)
         })
         val autoclickButton = TextView(this).apply {
-            text = "AUTO+"
+            text = "JS"
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
@@ -300,10 +365,10 @@ class MainActivity : Activity() {
                 setStroke(dp(2), Color.WHITE)
             }
             elevation = dp(8).toFloat()
-            contentDescription = "Open GORU Automation Studio"
-            setOnClickListener { showFloatingAutoClicker() }
+            contentDescription = "Open JavaScript editor"
+            setOnClickListener { showJavaScriptEditor() }
         }
-        // Autoclick shortcut sits immediately above CONTACT in the right-side floating stack.
+        // JavaScript shortcut sits immediately above CONTACT in the right-side floating stack.
         webHost.addView(autoclickButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply {
             rightMargin = dp(16)
             bottomMargin = dp(210)
@@ -329,6 +394,54 @@ class MainActivity : Activity() {
             bottomMargin = dp(274)
         })
         setContentView(root)
+    }
+
+    private fun showPageCookies() {
+        val web = currentWeb()
+        val pageUrl = web?.url
+        if (web == null || pageUrl.isNullOrBlank()) {
+            Toast.makeText(this, "No webpage is currently open.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val cookieText = try {
+            WebViewCompat.getProfile(web).cookieManager.getCookie(pageUrl).orEmpty()
+        } catch (_: Exception) {
+            Toast.makeText(this, "Unable to read cookies for this tab.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val displayText = if (cookieText.isBlank()) "No cookies are available for this webpage." else cookieText
+        val cookieView = TextView(this).apply {
+            text = displayText
+            textSize = 13f
+            setTextColor(ink)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setTextIsSelectable(true)
+            background = rounded(pale, 12)
+        }
+        val scroll = ScrollView(this).apply {
+            addView(cookieView)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Webpage Cookies")
+            .setMessage(hostName(pageUrl) + "\nCookies may contain login/session tokens. Keep them private.")
+            .setView(scroll)
+            .setNegativeButton("CLOSE", null)
+            .setPositiveButton("COPY", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (cookieText.isBlank()) {
+                    Toast.makeText(this, "There are no cookies to copy.", Toast.LENGTH_SHORT).show()
+                } else {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Webpage cookies", cookieText))
+                    Toast.makeText(this, "Cookies copied. Keep them private.", Toast.LENGTH_LONG).show()
+                    dialog.dismiss()
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun showContactLinks() {
@@ -466,6 +579,10 @@ class MainActivity : Activity() {
         }
         val id = nextId++
         val tab = BrowserTab(id, "whitetabs_profile_" + id, url = url)
+        val previousTab = tabs.firstOrNull { it.id == activeId }
+        val previousFirstScript = previousTab?.let { loadScripts(it.id).firstOrNull() }
+        if (previousFirstScript != null) saveScripts(id, listOf(previousFirstScript.copy()))
+        else saveScripts(id, listOf(JsScript("Script 1", "", true)))
         tabs.add(tab)
         createWeb(tab)
         activate(id)
@@ -480,6 +597,9 @@ class MainActivity : Activity() {
         w.settings.domStorageEnabled = true
         w.settings.databaseEnabled = true
         w.settings.loadsImagesAutomatically = true
+        w.settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+        android.webkit.CookieManager.getInstance().setAcceptCookie(true)
+        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
         w.settings.javaScriptCanOpenWindowsAutomatically = false
         w.settings.setSupportMultipleWindows(false)
         w.setBackgroundColor(Color.WHITE)
@@ -488,6 +608,17 @@ class MainActivity : Activity() {
                 if (tab.id == activeId) {
                     progress.visibility = View.VISIBLE
                     if (url != null) address.setText(url)
+                }
+            }
+            override fun onReceivedError(view: WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
+                if (request?.isForMainFrame == true && tab.id == activeId) {
+                    progress.visibility = View.GONE
+                    Toast.makeText(this@MainActivity, "Page load failed: " + (error?.description?.toString() ?: "network error"), Toast.LENGTH_LONG).show()
+                }
+            }
+            override fun onReceivedHttpError(view: WebView?, request: android.webkit.WebResourceRequest?, response: android.webkit.WebResourceResponse?) {
+                if (request?.isForMainFrame == true && tab.id == activeId && (response?.statusCode ?: 200) >= 400) {
+                    Toast.makeText(this@MainActivity, "Website returned HTTP " + response?.statusCode, Toast.LENGTH_LONG).show()
                 }
             }
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -692,65 +823,256 @@ class MainActivity : Activity() {
         }
         return try {
             val array = JSONArray(raw)
-            MutableList(array.length()) { i ->
+            val loaded = MutableList(array.length()) { i ->
                 val item = array.getJSONObject(i)
-                JsScript(item.optString("name", "Script " + (i + 1)), item.optString("code", ""), item.optBoolean("enabled", true))
+                JsScript(item.optString("name", "Script " + (i + 1)), item.optString("code", ""), item.optBoolean("enabled", true), item.optString("syncWord", ""), item.optString("syncBaseCode", ""))
             }
+            // Migrate scripts saved by older builds: copied rows may contain the
+            // source script's name instead of their own name, and had no saved template.
+            loaded.map { script ->
+                if (script.syncWord.isBlank() || script.syncBaseCode.isNotEmpty()) return@map script
+                val siblingTemplate = loaded.firstOrNull { candidate ->
+                    candidate !== script && candidate.syncWord == script.syncWord &&
+                        candidate.syncWord.isNotBlank() &&
+                        (candidate.syncBaseCode.isNotEmpty() ||
+                            candidate.code.contains(candidate.syncWord) ||
+                            candidate.code.contains(candidate.name))
+                }?.let { candidate ->
+                    candidate.syncBaseCode.takeIf { it.isNotEmpty() }
+                        ?: replaceSyncWord(candidate.code, candidate.name, candidate.syncWord)
+                }
+                val ownTemplate = replaceSyncWord(script.code, script.name, script.syncWord)
+                script.copy(syncBaseCode = siblingTemplate ?: ownTemplate)
+            }.toMutableList()
         } catch (_: Exception) { mutableListOf() }
     }
 
     private fun saveScripts(tabId: Int, scripts: List<JsScript>) {
         val array = JSONArray()
-        scripts.forEach { script -> array.put(JSONObject().put("name", script.name).put("code", script.code).put("enabled", script.enabled)) }
+        scripts.forEach { script -> array.put(JSONObject().put("name", script.name).put("code", script.code).put("enabled", script.enabled).put("syncWord", script.syncWord).put("syncBaseCode", script.syncBaseCode)) }
         getSharedPreferences("browser", MODE_PRIVATE).edit().putString("scripts_" + tabId, array.toString()).apply()
     }
 
-    private data class ScriptEditorRow(val name: EditText, val enabled: CheckBox, val code: EditText)
+    private data class ScriptEditorRow(val name: TextView, val enabled: CheckBox, var code: String, var syncWord: String, var syncBaseCode: String)
+
+    // Replace only the explicitly selected sync word, as a whole JavaScript identifier/word.
+    private fun replaceSyncWord(code: String, oldWord: String, newWord: String): String {
+        if (oldWord.isBlank()) return code
+        val pattern = Regex("(?<![A-Za-z0-9_$])" + Regex.escape(oldWord) + "(?![A-Za-z0-9_$])")
+        return pattern.replace(code) { newWord }
+    }
 
     private fun showJavaScriptEditor() {
         val t = tabs.firstOrNull { it.id == activeId } ?: return
+        val prefs = getSharedPreferences("browser", MODE_PRIVATE)
         val outer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(6), dp(14), dp(4)) }
+
+        // Click-to-run is a separate feature switch and is ON by default for each tab.
+        val clickRunRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        clickRunRow.addView(label("Tap script name to run", 12, ink, true), LinearLayout.LayoutParams(0, dp(42), 1f))
+        val clickRun = Switch(this).apply {
+            text = "ON"
+            isChecked = prefs.getBoolean("js_click_run_" + t.id, true)
+            setTextColor(ink)
+        }
+        clickRunRow.addView(clickRun, LinearLayout.LayoutParams(-2, dp(42)))
+        outer.addView(clickRunRow)
+
         val master = CheckBox(this).apply { text = "Allow custom JavaScript in this tab"; isChecked = t.jsEnabled; setTextColor(ink) }
         val auto = CheckBox(this).apply { text = "Autorun enabled scripts after every page load"; isChecked = t.jsAutoRun; setTextColor(ink) }
         outer.addView(master)
         outer.addView(auto)
-        outer.addView(label("Each script has its own ON/OFF switch. Only enabled scripts run.", 11, muted))
+        outer.addView(label("Tap a script name to run only that script. Long-press its name to rename. Tap EDIT to change its code.", 11, muted))
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val rows = mutableListOf<ScriptEditorRow>()
-        fun addScript(script: JsScript) {
-            val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(9), dp(7), dp(9), dp(7)); background = rounded(pale, 10) }
-            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            val name = EditText(this).apply { setSingleLine(true); hint = "Script name"; textSize = 13f; setTextColor(ink); setText(script.name); background = rounded(Color.WHITE, 8); setPadding(dp(8), 0, dp(8), 0) }
-            val toggle = CheckBox(this).apply { text = "ON"; isChecked = script.enabled; setTextColor(ink); textSize = 12f }
-            top.addView(name, LinearLayout.LayoutParams(0, dp(40), 1f))
-            top.addView(toggle)
-            card.addView(top)
-            val code = EditText(this).apply { hint = "Paste JavaScript code here"; gravity = Gravity.TOP or Gravity.START; minLines = 4; maxLines = 7; textSize = 12f; setTextColor(ink); setPadding(dp(9), dp(8), dp(9), dp(8)); background = rounded(Color.WHITE, 8); setText(script.code) }
-            card.addView(code, LinearLayout.LayoutParams(-1, dp(110)).apply { topMargin = dp(5) })
-            val remove = TextView(this).apply { text = "REMOVE SCRIPT"; textSize = 10f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(194, 65, 85)); gravity = Gravity.END or Gravity.CENTER_VERTICAL; setPadding(0, dp(5), 0, dp(2)); setOnClickListener { rows.removeAll { it.name === name }; list.removeView(card) } }
-            card.addView(remove)
-            rows.add(ScriptEditorRow(name, toggle, code))
-            list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
+
+        fun persistRows() {
+            val scripts = rows.mapIndexed { i, row ->
+                JsScript(row.name.text.toString().ifBlank { "Script " + (i + 1) }, row.code, row.enabled.isChecked, row.syncWord, row.syncBaseCode)
+            }
+            saveScripts(t.id, scripts)
         }
+
+        var scriptDialog: AlertDialog? = null
+        fun runOneScript(row: ScriptEditorRow) {
+            // Script-name taps do nothing unless the dedicated click-to-run switch is ON.
+            if (!clickRun.isChecked) return
+            if (!master.isChecked) {
+                Toast.makeText(this, "Turn on Allow custom JavaScript first", Toast.LENGTH_SHORT).show()
+                return
+            }
+            // Resolve the tapped row by its current position, persist the exclusive
+            // selection, then execute that exact saved entry (not a stale row value).
+            val selectedIndex = rows.indexOf(row)
+            if (selectedIndex < 0) return
+            rows.forEachIndexed { index, item -> item.enabled.isChecked = (index == selectedIndex) }
+            persistRows()
+            val selectedScript = loadScripts(t.id).getOrNull(selectedIndex)
+            if (selectedScript == null || selectedScript.code.isBlank()) {
+                Toast.makeText(this, "Selected script is ON, but its code is empty", Toast.LENGTH_SHORT).show()
+                return
+            }
+            t.jsEnabled = master.isChecked
+            t.jsAutoRun = auto.isChecked
+            prefs.edit()
+                .putBoolean("js_click_run_" + t.id, clickRun.isChecked)
+                .putBoolean("js_" + t.id, t.jsEnabled)
+                .putBoolean("js_auto_" + t.id, t.jsAutoRun)
+                .putInt("js_selected_script_" + t.id, selectedIndex)
+                .apply()
+            t.web?.evaluateJavascript(selectedScript.code, null)
+            Toast.makeText(this, "Running: " + selectedScript.name, Toast.LENGTH_SHORT).show()
+            scriptDialog?.dismiss()
+        }
+
+        fun editScript(row: ScriptEditorRow) {
+            val editor = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(4)) }
+            val scriptName = EditText(this).apply {
+                hint = "Script name"
+                setSingleLine(true)
+                textSize = 14f
+                setTextColor(ink)
+                setText(row.name.text.toString())
+                background = rounded(pale, 8)
+                setPadding(dp(9), 0, dp(9), 0)
+            }
+            val sync = EditText(this).apply { hint = "Word in code to sync with script name"; setSingleLine(true); textSize = 13f; setTextColor(ink); setText(row.syncWord); background = rounded(pale, 8); setPadding(dp(9), 0, dp(9), 0) }
+            val code = EditText(this).apply { hint = "Paste JavaScript code here"; gravity = Gravity.TOP or Gravity.START; minLines = 8; maxLines = 14; textSize = 12f; setTextColor(ink); setPadding(dp(9), dp(8), dp(9), dp(8)); background = rounded(pale, 8); setText(row.code) }
+            editor.addView(label("SCRIPT NAME", 10, muted))
+            editor.addView(scriptName, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(4) })
+            editor.addView(label("SYNC WORD (exact word in code to replace with the script name)", 10, muted))
+            editor.addView(sync, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(4) })
+            editor.addView(label("JAVASCRIPT CODE", 10, muted))
+            editor.addView(code, LinearLayout.LayoutParams(-1, dp(220)).apply { topMargin = dp(7) })
+            AlertDialog.Builder(this).setTitle("EDIT SCRIPT").setView(editor)
+                .setNegativeButton("CANCEL", null).setPositiveButton("SAVE") { _, _ ->
+                    val newName = scriptName.text.toString().trim().ifBlank { row.name.text.toString() }
+                    val newSyncWord = sync.text.toString().trim()
+                    val editedCode = code.text.toString()
+                    // Preserve the original template when the sync token is unchanged.
+                    // This is essential for copied scripts and names containing spaces.
+                    val oldName = row.name.text.toString()
+                    row.syncBaseCode = when {
+                        newSyncWord.isBlank() -> editedCode
+                        newSyncWord == row.syncWord && row.syncBaseCode.isNotEmpty() -> row.syncBaseCode
+                        else -> editedCode.replace(oldName, newSyncWord)
+                    }
+                    row.syncWord = newSyncWord
+                    row.code = if (newSyncWord.isNotBlank())
+                        replaceSyncWord(row.syncBaseCode, newSyncWord, newName) else editedCode
+                    row.name.text = newName
+                    persistRows()
+                }.show()
+        }
+
+        fun renameScript(row: ScriptEditorRow) {
+            val field = EditText(this).apply {
+                setSingleLine(true)
+                setText(row.name.text.toString())
+                setSelection(text.length)
+                hint = "Script name"
+            }
+            AlertDialog.Builder(this).setTitle("Rename script").setView(field)
+                .setNegativeButton("CANCEL", null)
+                .setPositiveButton("SAVE") { _, _ ->
+                    val newName = field.text.toString().trim()
+                    if (newName.isNotBlank()) {
+                        if (row.syncWord.isNotBlank()) row.code = replaceSyncWord(row.syncBaseCode, row.syncWord, newName)
+                        row.name.text = newName
+                        persistRows()
+                    }
+                }.show()
+        }
+
+        fun addScript(script: JsScript, inheritedSyncBaseCode: String? = null) {
+            val card = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(5), dp(8), dp(5)); background = rounded(pale, 9) }
+            val name = TextView(this).apply {
+                text = script.name
+                textSize = 13f
+                setTextColor(ink)
+                gravity = Gravity.CENTER_VERTICAL
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                background = rounded(Color.WHITE, 8)
+                setPadding(dp(10), 0, dp(8), 0)
+                isClickable = true
+                isFocusable = true
+            }
+            val toggle = CheckBox(this).apply { text = "ON"; isChecked = script.enabled; setTextColor(ink); textSize = 11f }
+            // A newly copied script must inherit the source row's original template.
+            // Do not try to recover it using the copy's new name: the code still contains
+            // the source script's substituted name at this point.
+            val syncTemplate = script.syncBaseCode.takeIf { it.isNotEmpty() }
+                ?: inheritedSyncBaseCode
+                ?: if (script.syncWord.isNotBlank()) replaceSyncWord(script.code, script.name, script.syncWord)
+                else script.code
+            val initialCode = if (script.syncWord.isNotBlank())
+                replaceSyncWord(syncTemplate, script.syncWord, script.name)
+            else script.code
+            val row = ScriptEditorRow(name, toggle, initialCode, script.syncWord, syncTemplate)
+            name.setOnClickListener { runOneScript(row) }
+            name.setOnLongClickListener { renameScript(row); true }
+            val edit = button("EDIT", false) { editScript(row) }.apply { textSize = 10f; minWidth = dp(48).toInt() }
+            val delete = button("DEL", false) {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Delete script?")
+                    .setMessage("Delete \"" + name.text.toString() + "\"?")
+                    .setNegativeButton("CANCEL", null)
+                    .setPositiveButton("DELETE") { _, _ ->
+                        rows.remove(row)
+                        list.removeView(card)
+                        persistRows()
+                    }.show()
+            }.apply { textSize = 9f; minWidth = dp(38).toInt(); setTextColor(Color.rgb(194, 65, 85)) }
+            card.addView(name, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(5) })
+            card.addView(edit, LinearLayout.LayoutParams(dp(48), dp(38)).apply { leftMargin = dp(3) })
+            card.addView(delete, LinearLayout.LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(2) })
+            card.addView(toggle)
+            rows.add(row)
+            list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        }
+
         loadScripts(t.id).forEach { addScript(it) }
         if (rows.isEmpty()) addScript(JsScript("Script 1", "", true))
         val scroll = ScrollView(this).apply { addView(list) }
         outer.addView(scroll, LinearLayout.LayoutParams(-1, dp(330)).apply { topMargin = dp(6) })
-        outer.addView(button("+ ADD JAVASCRIPT", true) { addScript(JsScript("Script " + (rows.size + 1), "", true)) }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(5) })
+        outer.addView(button("+ ADD JAVASCRIPT (COPY LAST)", true) {
+            val sourceRow = rows.lastOrNull()
+            val previous = sourceRow?.let { JsScript(it.name.text.toString(), it.code, it.enabled.isChecked, it.syncWord, it.syncBaseCode) }
+                ?: JsScript("Script 1", "", true)
+            addScript(
+                JsScript(previous.name + " Copy", previous.code, previous.enabled, previous.syncWord),
+                sourceRow?.syncBaseCode
+            )
+            persistRows()
+            scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(5) })
+
         val dialog = AlertDialog.Builder(this).setTitle("TAB " + (tabs.indexOf(t) + 1) + " • JavaScript").setView(outer).setNegativeButton("CLOSE", null).setNeutralButton("SAVE", null).setPositiveButton("RUN ENABLED", null).create()
+        scriptDialog = dialog
+        clickRun.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("js_click_run_" + t.id, checked).apply()
+        }
         fun persist() {
             t.jsEnabled = master.isChecked
             t.jsAutoRun = auto.isChecked
-            val scripts = rows.mapIndexed { i, row -> JsScript(row.name.text.toString().ifBlank { "Script " + (i + 1) }, row.code.text.toString(), row.enabled.isChecked) }
-            saveScripts(t.id, scripts)
-            getSharedPreferences("browser", MODE_PRIVATE).edit().putBoolean("js_" + t.id, t.jsEnabled).putBoolean("js_auto_" + t.id, t.jsAutoRun).remove("code_" + t.id).apply()
+            prefs.edit().putBoolean("js_click_run_" + t.id, clickRun.isChecked).apply()
+            persistRows()
+            prefs.edit().putBoolean("js_" + t.id, t.jsEnabled).putBoolean("js_auto_" + t.id, t.jsAutoRun).remove("code_" + t.id).apply()
         }
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { persist(); Toast.makeText(this, "Scripts and ON/OFF settings saved", Toast.LENGTH_SHORT).show() }
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { persist(); Toast.makeText(this, "Scripts and settings saved", Toast.LENGTH_SHORT).show() }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 persist()
                 if (!t.jsEnabled) Toast.makeText(this, "Turn on Allow custom JavaScript first", Toast.LENGTH_SHORT).show()
-                else { val scripts = loadScripts(t.id).filter { it.enabled && it.code.isNotBlank() }; scripts.forEach { t.web?.evaluateJavascript(it.code, null) }; Toast.makeText(this, "Ran " + scripts.size + " enabled script(s)", Toast.LENGTH_SHORT).show() }
+                else {
+                    val scripts = loadScripts(t.id).filter { it.enabled && it.code.isNotBlank() }
+                    scripts.forEach { t.web?.evaluateJavascript(it.code, null) }
+                    Toast.makeText(this, "Ran " + scripts.size + " enabled script(s)", Toast.LENGTH_SHORT).show()
+                }
                 dialog.dismiss()
             }
         }
@@ -805,6 +1127,141 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_EXPORT_SHEET = 7301
         private const val REQUEST_IMPORT_SHEET = 7302
+        private const val REQUEST_CLOUD_BACKUP_CREATE = 7310
+        private const val REQUEST_CLOUD_BACKUP_RESTORE = 7311
+        private const val CLOUD_BACKUP_URI_KEY = "cloud_backup_document_uri"
+        private const val CLOUD_BACKUP_FORMAT = 1
+    }
+
+    private fun showCloudBackupOptions() {
+        AlertDialog.Builder(this)
+            .setTitle("Google Drive Backup")
+            .setItems(arrayOf("Create / change backup file", "Restore from backup")) { _, which ->
+                if (which == 0) {
+                    val intent = android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                        type = "application/json"
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION or android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                        putExtra(android.content.Intent.EXTRA_TITLE, "GORU_WEB_Backup.json")
+                    }
+                    startActivityForResult(intent, REQUEST_CLOUD_BACKUP_CREATE)
+                } else {
+                    val intent = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                        type = "application/json"
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION or android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                    }
+                    startActivityForResult(intent, REQUEST_CLOUD_BACKUP_RESTORE)
+                }
+            }
+            .setNegativeButton("CANCEL", null)
+            .show()
+    }
+
+    private fun buildCloudBackupJson(): String {
+        val all = getSharedPreferences("browser", MODE_PRIVATE).all
+        val values = JSONObject()
+        all.forEach { (key, value) ->
+            if (key == CLOUD_BACKUP_URI_KEY) return@forEach
+            val item = JSONObject()
+            when (value) {
+                is String -> item.put("type", "string").put("value", value)
+                is Boolean -> item.put("type", "boolean").put("value", value)
+                is Int -> item.put("type", "int").put("value", value)
+                is Long -> item.put("type", "long").put("value", value)
+                is Float -> item.put("type", "float").put("value", value.toDouble())
+                is Set<*> -> {
+                    val array = JSONArray()
+                    value.filterIsInstance<String>().forEach { array.put(it) }
+                    item.put("type", "string_set").put("value", array)
+                }
+                else -> return@forEach
+            }
+            values.put(key, item)
+        }
+        return JSONObject()
+            .put("app", "GORU_WEB")
+            .put("format", CLOUD_BACKUP_FORMAT)
+            .put("createdAt", System.currentTimeMillis())
+            .put("preferences", values)
+            .toString(2)
+    }
+
+    private fun writeCloudBackup(uri: android.net.Uri, notify: Boolean) {
+        try {
+            contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use {
+                it.write(buildCloudBackupJson())
+            } ?: throw java.io.IOException("Google Drive did not open the backup file")
+            if (notify) Toast.makeText(this, "Backup saved to Google Drive", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            if (notify) Toast.makeText(this, "Backup failed: " + (e.message ?: "file error"), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun scheduleCloudBackup() {
+        cloudBackupHandler.removeCallbacks(cloudBackupRunnable)
+        cloudBackupHandler.postDelayed(cloudBackupRunnable, 1800L)
+    }
+
+    private fun scheduleCloudBackupWrite() {
+        val uriText = getSharedPreferences("browser", MODE_PRIVATE)
+            .getString(CLOUD_BACKUP_URI_KEY, null) ?: return
+        val uri = try { android.net.Uri.parse(uriText) } catch (_: Exception) { return }
+        cloudBackupExecutor.execute {
+            try {
+                contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use {
+                    it.write(buildCloudBackupJson())
+                } ?: throw java.io.IOException("Backup file is unavailable")
+            } catch (_: Exception) {
+                // Keep local data safe; the next app-data change will retry the Drive backup.
+            }
+        }
+    }
+
+    private fun restoreCloudBackup(uri: android.net.Uri) {
+        try {
+            val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                ?: throw java.io.IOException("Unable to read selected backup")
+            val root = JSONObject(raw)
+            require(root.optString("app") == "GORU_WEB") { "This is not a GORU WEB backup" }
+            require(root.optInt("format") == CLOUD_BACKUP_FORMAT) { "Unsupported backup version" }
+            val values = root.getJSONObject("preferences")
+            restoringCloudBackup = true
+            try {
+                val prefs = getSharedPreferences("browser", MODE_PRIVATE)
+                val editor = prefs.edit().clear()
+                val keys = values.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    if (key == CLOUD_BACKUP_URI_KEY) continue
+                    val item = values.getJSONObject(key)
+                    when (item.optString("type")) {
+                        "string" -> editor.putString(key, item.optString("value"))
+                        "boolean" -> editor.putBoolean(key, item.optBoolean("value"))
+                        "int" -> editor.putInt(key, item.optInt("value"))
+                        "long" -> editor.putLong(key, item.optLong("value"))
+                        "float" -> editor.putFloat(key, item.optDouble("value").toFloat())
+                        "string_set" -> {
+                            val array = item.optJSONArray("value") ?: JSONArray()
+                            val set = mutableSetOf<String>()
+                            for (i in 0 until array.length()) set.add(array.optString(i))
+                            editor.putStringSet(key, set)
+                        }
+                    }
+                }
+                prefs.getString(CLOUD_BACKUP_URI_KEY, null)?.let {
+                    editor.putString(CLOUD_BACKUP_URI_KEY, it)
+                }
+                editor.apply()
+            } finally {
+                restoringCloudBackup = false
+            }
+            Toast.makeText(this, "Backup restored. GORU WEB will reload.", Toast.LENGTH_LONG).show()
+            window.decorView.postDelayed({ recreate() }, 900L)
+        } catch (e: Exception) {
+            restoringCloudBackup = false
+            Toast.makeText(this, "Restore failed: " + (e.message ?: "invalid backup"), Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun spreadsheetCsv(data: JSONArray, columns: Int): String {
@@ -859,6 +1316,30 @@ class MainActivity : Activity() {
         if (resultCode != RESULT_OK) return
         val uri = dataIntent?.data ?: return
         when (requestCode) {
+            REQUEST_CLOUD_BACKUP_CREATE -> {
+                try {
+                    val flags = dataIntent?.flags ?: 0
+                    contentResolver.takePersistableUriPermission(uri,
+                        flags and (android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+                    getSharedPreferences("browser", MODE_PRIVATE).edit()
+                        .putString(CLOUD_BACKUP_URI_KEY, uri.toString()).apply()
+                    writeCloudBackup(uri, true)
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Drive backup setup failed: " + (e.message ?: "permission error"), Toast.LENGTH_LONG).show()
+                }
+            }
+            REQUEST_CLOUD_BACKUP_RESTORE -> {
+                try {
+                    val flags = dataIntent?.flags ?: 0
+                    contentResolver.takePersistableUriPermission(uri,
+                        flags and (android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+                    getSharedPreferences("browser", MODE_PRIVATE).edit()
+                        .putString(CLOUD_BACKUP_URI_KEY, uri.toString()).apply()
+                    restoreCloudBackup(uri)
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Restore setup failed: " + (e.message ?: "permission error"), Toast.LENGTH_LONG).show()
+                }
+            }
             REQUEST_EXPORT_SHEET -> {
                 try {
                     val rows = spreadsheetData()
@@ -1287,9 +1768,12 @@ class MainActivity : Activity() {
      * taps are dispatched by GoruAccessibilityService as real Android gestures.
      */
     private fun showFloatingAutoClicker() {
+        // Repeated taps on AUTO+ must not create duplicate floating controllers.
+        if (floatingAutoClickerOpen) return
         val points = mutableListOf<TaskAction>()
         val markers = mutableListOf<TextView>()
         val root = window.decorView as? ViewGroup ?: return
+        floatingAutoClickerOpen = true
         val rootLocation = IntArray(2)
         root.getLocationOnScreen(rootLocation)
         val toolbar = LinearLayout(this).apply {
@@ -1472,6 +1956,8 @@ class MainActivity : Activity() {
         control("L", 0xFF455A64.toInt()) {
             markers.forEach { root.removeView(it) }
             root.removeView(toolbar)
+            restoreButton?.let { root.removeView(it) }
+            floatingAutoClickerOpen = false
             showClickManager()
         }
         control("S", 0xFF6750A4.toInt()) {
@@ -1491,6 +1977,7 @@ class MainActivity : Activity() {
             markers.forEach { root.removeView(it) }
             restoreButton?.let { root.removeView(it) }
             root.removeView(toolbar)
+            floatingAutoClickerOpen = false
         }
         toolbarParams = FrameLayout.LayoutParams(dp(56), -2, Gravity.LEFT or Gravity.CENTER_VERTICAL).apply {
             leftMargin = dp(2)
@@ -1657,8 +2144,644 @@ private fun openAccessibilitySettings() {
             p.putString("profile_" + i, t.profile)
             p.putString("url_" + i, t.web?.url ?: t.url)
             p.putBoolean("js_" + t.id, t.jsEnabled)
+            p.putBoolean("js_auto_" + t.id, t.jsAutoRun)
         }
         p.apply()
+    }
+
+
+    // Public community presence and chat. Each installation receives an anonymous Firebase UID.
+    private fun initializeLiveCommunity() {
+        val local = getSharedPreferences("browser", MODE_PRIVATE)
+        liveName = local.getString("community_display_name", "") ?: ""
+        val existingUser = firebaseAuth.currentUser
+        if (existingUser != null) {
+            liveUid = existingUser.uid
+            if (liveName.isBlank()) promptForCommunityName() else {
+                publishCommunityName()
+                attachCommunityListeners()
+                attachChatNotifications()
+                setPresenceOnline()
+            }
+            listenForConnection()
+            return
+        }
+        firebaseAuth.signInAnonymously()
+            .addOnSuccessListener { result ->
+                liveUid = result.user?.uid
+                if (liveUid.isNullOrBlank()) return@addOnSuccessListener
+                if (liveName.isBlank()) promptForCommunityName()
+                else {
+                    publishCommunityName()
+                    attachCommunityListeners()
+                    attachChatNotifications()
+                    setPresenceOnline()
+                }
+                listenForConnection()
+            }
+            .addOnFailureListener {
+                Toast.makeText(this, "Live Users unavailable. Check your internet and Firebase setup.", Toast.LENGTH_LONG).show()
+            }
+    }
+
+    private fun promptForCommunityName() {
+        val field = EditText(this).apply {
+            hint = "Your display name"
+            setSingleLine(true)
+            setText(liveName)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Welcome to GORU WEB")
+            .setMessage("Choose a name visible to everyone in Live Users and Live Chat.")
+            .setView(field)
+            .setCancelable(false)
+            .setPositiveButton("CONTINUE", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val chosen = field.text.toString().trim()
+                if (chosen.length !in 2..24) {
+                    field.error = "Enter 2 to 24 characters"
+                    return@setOnClickListener
+                }
+                liveName = chosen
+                getSharedPreferences("browser", MODE_PRIVATE).edit()
+                    .putString("community_display_name", chosen).apply()
+                dialog.dismiss()
+                publishCommunityName()
+                attachCommunityListeners()
+                attachChatNotifications()
+                setPresenceOnline()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun publishCommunityName() {
+        val uid = liveUid ?: return
+        liveDatabase.getReference("users").child(uid).child("displayName").setValue(liveName)
+    }
+
+    private fun listenForConnection() {
+        val ref = liveDatabase.getReference(".info/connected")
+        connectedListener?.let { ref.removeEventListener(it) }
+        connectedListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                if (snapshot.getValue(Boolean::class.java) == true && liveUid != null && liveName.isNotBlank()) {
+                    val userRef = liveDatabase.getReference("users").child(liveUid!!)
+                    userRef.onDisconnect().updateChildren(
+                        mapOf("online" to false, "lastOnline" to ServerValue.TIMESTAMP)
+                    )
+                    setPresenceOnline()
+                }
+            }
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        ref.addValueEventListener(connectedListener!!)
+    }
+
+    private fun setPresenceOnline() {
+        val uid = liveUid ?: return
+        if (liveName.isBlank()) return
+        val userRef = liveDatabase.getReference("users").child(uid)
+        liveDatabase.getReference("bannedUsers").child(uid).get()
+            .addOnSuccessListener { banSnapshot ->
+                if (banSnapshot.getValue(Boolean::class.java) == true) {
+                    userRef.removeValue()
+                    return@addOnSuccessListener
+                }
+                userRef.updateChildren(
+                    mapOf(
+                        "displayName" to liveName,
+                        "online" to true,
+                        "onlineSince" to ServerValue.TIMESTAMP
+                    )
+                )
+            }
+    }
+
+    private fun setPresenceOffline() {
+        val uid = liveUid ?: return
+        liveDatabase.getReference("users").child(uid).updateChildren(
+            mapOf("online" to false, "lastOnline" to ServerValue.TIMESTAMP)
+        )
+    }
+
+    private fun attachCommunityListeners() {
+        if (liveUsersListener == null) {
+            liveUsersListener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    if (liveChatDialog?.isShowing == true) refreshLiveUsersDialog()
+                }
+                override fun onCancelled(error: DatabaseError) {}
+            }
+            liveDatabase.getReference("users").addValueEventListener(liveUsersListener!!)
+        }
+    }
+
+    private var chatCleanupInProgress = false
+
+    // Keep Firebase chat storage bounded to the newest 80 messages.
+    // Runs when the community initializes and after a message is sent.
+    private fun trimChatToLatest80() {
+        if (chatCleanupInProgress || liveUid == null) return
+        chatCleanupInProgress = true
+        val chatRef = liveDatabase.getReference("chat")
+        chatRef.orderByChild("createdAt").limitToLast(81).get()
+            .addOnSuccessListener { recent ->
+                if (recent.childrenCount <= 80L) {
+                    chatCleanupInProgress = false
+                    return@addOnSuccessListener
+                }
+                val oldestKeptBoundary = recent.children.firstOrNull()
+                    ?.child("createdAt")?.getValue(Long::class.java)
+                if (oldestKeptBoundary == null) {
+                    chatCleanupInProgress = false
+                    return@addOnSuccessListener
+                }
+                // Remove every message at or before the oldest item in the
+                // 81-message window. Normally this removes all excess history
+                // in one batch rather than repeatedly downloading the chat.
+                chatRef.orderByChild("createdAt").endAt(oldestKeptBoundary.toDouble()).get()
+                    .addOnSuccessListener { oldMessages ->
+                        val removals = HashMap<String, Any?>()
+                        oldMessages.children.forEach { message ->
+                            message.key?.let { removals[it] = null }
+                        }
+                        if (removals.isEmpty()) {
+                            chatCleanupInProgress = false
+                        } else {
+                            chatRef.updateChildren(removals)
+                                .addOnCompleteListener { chatCleanupInProgress = false }
+                        }
+                    }
+                    .addOnFailureListener { chatCleanupInProgress = false }
+            }
+            .addOnFailureListener { chatCleanupInProgress = false }
+    }
+
+    private fun attachChatNotifications() {
+        trimChatToLatest80()
+        if (notificationChatListener != null) return
+        val query = liveDatabase.getReference("chat").limitToLast(1)
+        query.get().addOnSuccessListener { initial ->
+            val previousKey = initial.children.lastOrNull()?.key
+            notificationChatListener = object : ChildEventListener {
+                override fun onChildAdded(snapshot: DataSnapshot, previousChildName: String?) {
+                    if (snapshot.key == previousKey) return
+                    if (snapshot.child("senderUid").getValue(String::class.java) == liveUid) return
+                    val sender = snapshot.child("senderName").getValue(String::class.java) ?: "User"
+                    val message = snapshot.child("text").getValue(String::class.java) ?: return
+                    showIncomingChatPopup(sender, message)
+                }
+                override fun onChildChanged(snapshot: DataSnapshot, previousChildName: String?) {}
+                override fun onChildRemoved(snapshot: DataSnapshot) {}
+                override fun onChildMoved(snapshot: DataSnapshot, previousChildName: String?) {}
+                override fun onCancelled(error: DatabaseError) {}
+            }
+            query.addChildEventListener(notificationChatListener!!)
+        }
+    }
+
+    private fun showLiveUsers() {
+        if (liveUid == null) {
+            Toast.makeText(this, "Connecting to Live Users…", Toast.LENGTH_SHORT).show()
+            initializeLiveCommunity()
+            return
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(list)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Live Users")
+            .setView(ScrollView(this).apply { addView(content) })
+            .setNeutralButton("OPEN CHAT", null)
+            .setPositiveButton("CLOSE", null)
+            .create()
+        liveChatMessages = list
+        liveChatDialog = dialog
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { showPublicChat() }
+            refreshLiveUsersDialog()
+        }
+        dialog.show()
+        refreshLiveUsersDialog()
+    }
+
+    private fun refreshLiveUsersDialog() {
+        val list = liveChatMessages ?: return
+        if (liveChatDialog?.isShowing != true) return
+        liveDatabase.getReference("users").get()
+            .addOnSuccessListener { snapshot ->
+                if (liveChatDialog?.isShowing != true) return@addOnSuccessListener
+                list.removeAllViews()
+                val users = snapshot.children.mapNotNull { child ->
+                    val name = child.child("displayName").getValue(String::class.java) ?: return@mapNotNull null
+                    val online = child.child("online").getValue(Boolean::class.java) ?: false
+                    val since = child.child("onlineSince").getValue(Long::class.java) ?: 0L
+                    val last = child.child("lastOnline").getValue(Long::class.java) ?: 0L
+                    Triple(name, online, if (online) since else last)
+                }.sortedWith(compareByDescending<Triple<String, Boolean, Long>> { it.second }.thenBy { it.first.lowercase() })
+                if (users.isEmpty()) list.addView(label("No users yet.", 14, muted))
+                users.forEach { (name, online, stamp) ->
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(8), dp(8), dp(8), dp(8))
+                    }
+                    val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                    top.addView(label(name, 15, ink, true), LinearLayout.LayoutParams(0, -2, 1f))
+                    top.addView(label(if (online) "● ONLINE" else "● OFFLINE", 11, if (online) Color.rgb(28, 150, 85) else muted, true))
+                    row.addView(top)
+                    val timeText = if (online) "Online since" else "Last online"
+                    val time = if (stamp > 0) java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(stamp)) else "just now"
+                    row.addView(label("$timeText: $time", 11, muted))
+                    list.addView(row)
+                    list.addView(View(this).apply { setBackgroundColor(Color.rgb(232, 235, 243)) }, LinearLayout.LayoutParams(-1, dp(1)))
+                }
+            }
+            .addOnFailureListener {
+                Toast.makeText(this, "Could not load users. Check database rules.", Toast.LENGTH_LONG).show()
+            }
+    }
+
+
+    // Shared-password Admin Panel. This is a client-side convenience gate only.
+    private fun showAdminPasswordPrompt() {
+        val adminPrefs = getSharedPreferences("admin_security", MODE_PRIVATE)
+        if (adminPrefs.getBoolean("admin_unlocked", false)) {
+            showAdminPanel()
+            return
+        }
+        val passwordField = EditText(this).apply {
+            hint = "Admin password"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("GORU WEB Admin")
+            .setMessage("Enter the shared admin password.")
+            .setView(passwordField)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("UNLOCK", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val enteredHash = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(passwordField.text.toString().toByteArray())
+                    .joinToString("") { byte -> "%02x".format(byte) }
+                if (enteredHash == "ece53501e74e15972cf3ef3e01d1b36777995f5512a62a7fadf95cd8ba7bfdba") {
+                    adminPrefs.edit().putBoolean("admin_unlocked", true).apply()
+                    dialog.dismiss()
+                    showAdminPanel()
+                } else {
+                    passwordField.error = "Incorrect password"
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showAdminPanel() {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        val status = label("Loading users and messages…", 12, muted)
+        content.addView(status)
+        val usersHeading = label("CHAT USERS", 14, ink, true)
+        content.addView(usersHeading)
+        val usersBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(usersBox)
+        content.addView(label("BANNED USERS", 14, ink, true).apply {
+            setPadding(0, dp(12), 0, dp(4))
+        })
+        val bannedBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(bannedBox)
+        content.addView(label("CHAT MESSAGES", 14, ink, true).apply {
+            setPadding(0, dp(12), 0, dp(4))
+        })
+        val messagesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(messagesBox)
+        val scroll = ScrollView(this).apply { addView(content) }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("GORU WEB Admin Panel")
+            .setView(scroll)
+            .setPositiveButton("CLOSE", null)
+            .setNeutralButton("REFRESH", null)
+            .create()
+        fun loadAdminData() {
+            status.text = "Refreshing…"
+            usersBox.removeAllViews()
+            messagesBox.removeAllViews()
+            liveDatabase.getReference("users").get().addOnSuccessListener { users ->
+                if (!dialog.isShowing) return@addOnSuccessListener
+                usersBox.removeAllViews()
+                if (!users.hasChildren()) usersBox.addView(label("No chat users found.", 12, muted))
+                users.children.forEach { user ->
+                    val uid = user.key ?: return@forEach
+                    val name = user.child("displayName").getValue(String::class.java) ?: "Unknown"
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(6), dp(7), dp(6), dp(7))
+                    }
+                    row.addView(label("$name  ·  $uid", 12, ink, true))
+                    val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    val banRef = liveDatabase.getReference("bannedUsers").child(uid)
+                    banRef.get().addOnSuccessListener { banned ->
+                        if (!dialog.isShowing) return@addOnSuccessListener
+                        val isBanned = banned.getValue(Boolean::class.java) == true
+                        actions.addView(button(if (isBanned) "UNBAN" else "BAN", !isBanned) {
+                            if (isBanned) banRef.removeValue()
+                            else banRef.setValue(true)
+                            Toast.makeText(this, if (isBanned) "User unbanned" else "User banned from chat", Toast.LENGTH_SHORT).show()
+                            loadAdminData()
+                        }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { rightMargin = dp(5) })
+                        actions.addView(button("REMOVE USER", false) {
+                            AlertDialog.Builder(this@MainActivity)
+                                .setMessage("Remove $name from the Live Users list and block chat messages from this account?")
+                                .setNegativeButton("CANCEL", null)
+                                .setPositiveButton("REMOVE") { _, _ ->
+                                    status.text = "Removing user…"
+                                    banRef.setValue(true)
+                                        .addOnSuccessListener {
+                                            liveDatabase.getReference("users").child(uid).removeValue()
+                                                .addOnSuccessListener {
+                                                    Toast.makeText(this@MainActivity, "User removed and blocked", Toast.LENGTH_SHORT).show()
+                                                    loadAdminData()
+                                                }
+                                                .addOnFailureListener {
+                                                    status.text = "Ban saved, but presence removal failed. Check Firebase rules."
+                                                }
+                                        }
+                                        .addOnFailureListener {
+                                            status.text = "Could not block user. Check bannedUsers database rules."
+                                        }
+                                }.show()
+                        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+                    }
+                    row.addView(actions)
+                    usersBox.addView(row)
+                    usersBox.addView(View(this).apply { setBackgroundColor(Color.LTGRAY) }, LinearLayout.LayoutParams(-1, dp(1)))
+                }
+                status.text = "Admin controls loaded. Destructive actions are enabled."
+            }.addOnFailureListener {
+                status.text = "Could not load users. Check Firebase database rules."
+            }
+            liveDatabase.getReference("bannedUsers").get()
+                .addOnSuccessListener { bannedSnapshot ->
+                    if (!dialog.isShowing) return@addOnSuccessListener
+                    bannedBox.removeAllViews()
+                    val bannedEntries = bannedSnapshot.children.filter {
+                        it.getValue(Boolean::class.java) == true
+                    }
+                    if (bannedEntries.isEmpty()) {
+                        bannedBox.addView(label("No banned users.", 12, muted))
+                    } else {
+                        bannedEntries.forEach { bannedUser ->
+                            val bannedUid = bannedUser.key ?: return@forEach
+                            val row = LinearLayout(this).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                setPadding(dp(6), dp(6), dp(6), dp(6))
+                            }
+                            row.addView(label(bannedUid, 11, ink), LinearLayout.LayoutParams(0, -2, 1f))
+                            row.addView(button("UNBAN", true) {
+                                AlertDialog.Builder(this@MainActivity)
+                                    .setMessage("Unban this user? They will be allowed to send chat messages again.")
+                                    .setNegativeButton("CANCEL", null)
+                                    .setPositiveButton("UNBAN") { _, _ ->
+                                        liveDatabase.getReference("bannedUsers").child(bannedUid).removeValue()
+                                            .addOnSuccessListener {
+                                                Toast.makeText(this@MainActivity, "User unbanned", Toast.LENGTH_SHORT).show()
+                                                loadAdminData()
+                                            }
+                                            .addOnFailureListener {
+                                                Toast.makeText(this@MainActivity, "Unban failed. Check Firebase rules.", Toast.LENGTH_LONG).show()
+                                            }
+                                    }.show()
+                            }, LinearLayout.LayoutParams(dp(84), dp(36)))
+                            bannedBox.addView(row)
+                        }
+                    }
+                }
+                .addOnFailureListener {
+                    bannedBox.addView(label("Could not load banned users. Check Firebase rules.", 12, muted))
+                }
+            liveDatabase.getReference("chat").orderByChild("createdAt").limitToLast(100).get()
+                .addOnSuccessListener { messages ->
+                    if (!dialog.isShowing) return@addOnSuccessListener
+                    messagesBox.removeAllViews()
+                    if (!messages.hasChildren()) messagesBox.addView(label("No messages found.", 12, muted))
+                    messages.children.toList().asReversed().forEach { message ->
+                        val messageId = message.key ?: return@forEach
+                        val sender = message.child("senderName").getValue(String::class.java) ?: "User"
+                        val body = message.child("text").getValue(String::class.java) ?: ""
+                        val row = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(dp(4), dp(6), dp(4), dp(6))
+                        }
+                        row.addView(label("$sender: $body", 12, ink), LinearLayout.LayoutParams(0, -2, 1f))
+                        row.addView(button("DELETE", false) {
+                            AlertDialog.Builder(this@MainActivity)
+                                .setMessage("Permanently delete this chat message?")
+                                .setNegativeButton("CANCEL", null)
+                                .setPositiveButton("DELETE") { _, _ ->
+                                    liveDatabase.getReference("chat").child(messageId).removeValue()
+                                        .addOnSuccessListener { Toast.makeText(this@MainActivity, "Message deleted", Toast.LENGTH_SHORT).show(); loadAdminData() }
+                                        .addOnFailureListener { Toast.makeText(this@MainActivity, "Delete failed. Check database rules.", Toast.LENGTH_LONG).show() }
+                                }.show()
+                        }, LinearLayout.LayoutParams(dp(76), dp(36)))
+                        messagesBox.addView(row)
+                    }
+                }.addOnFailureListener {
+                    messagesBox.addView(label("Could not load chat messages. Check database rules.", 12, muted))
+                }
+        }
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { loadAdminData() }
+            loadAdminData()
+        }
+        dialog.show()
+    }
+
+    private fun showPublicChat() {
+        liveChatDialog?.dismiss()
+        liveChatOpen = true
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        val messages = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply {
+            addView(messages)
+            isFillViewport = true
+        }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val input = EditText(this).apply {
+            hint = "Write a message…"
+            maxLines = 3
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = rounded(pale, 12)
+        }
+        composer.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+        composer.addView(button("SEND", true) {
+            val text = input.text.toString().trim()
+            if (text.isNotEmpty()) {
+                if (text.length > 500) {
+                    Toast.makeText(this, "Message limit is 500 characters.", Toast.LENGTH_SHORT).show()
+                } else {
+                    val uid = liveUid
+                    if (uid != null) {
+                        liveDatabase.getReference("bannedUsers").child(uid).get()
+                            .addOnSuccessListener { banSnapshot ->
+                                if (banSnapshot.getValue(Boolean::class.java) == true) {
+                                    Toast.makeText(this, "You are blocked from sending chat messages.", Toast.LENGTH_LONG).show()
+                                } else {
+                                    liveDatabase.getReference("chat").push().setValue(
+                                        mapOf(
+                                            "senderUid" to uid,
+                                            "senderName" to liveName,
+                                            "text" to text,
+                                            "createdAt" to ServerValue.TIMESTAMP
+                                        )
+                                    ).addOnSuccessListener {
+                                        trimChatToLatest80()
+                                    }.addOnFailureListener {
+                                        Toast.makeText(this, "Message not sent. Check database rules.", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }.addOnFailureListener {
+                                Toast.makeText(this, "Could not verify chat access.", Toast.LENGTH_LONG).show()
+                            }
+                        input.setText("")
+                    }
+                }
+            }
+        }, LinearLayout.LayoutParams(dp(68), dp(44)).apply { leftMargin = dp(6) })
+        root.addView(composer)
+        liveChatMessages = messages
+        liveChatScroll = scroll
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("GORU Live Chat")
+            .setView(root)
+            .setPositiveButton("CLOSE", null)
+            .create()
+        liveChatDialog = dialog
+        dialog.setOnDismissListener {
+            liveChatOpen = false
+            liveChatListener?.let { listener -> liveChatQuery?.removeEventListener(listener) }
+            liveChatListener = null
+            liveChatQuery = null
+        }
+        dialog.show()
+        val query = liveDatabase.getReference("chat").orderByChild("createdAt").limitToLast(80)
+        liveChatQuery = query
+        liveChatListener = object : ChildEventListener {
+            override fun onChildAdded(snapshot: DataSnapshot, previousChildName: String?) {
+                val sender = snapshot.child("senderName").getValue(String::class.java) ?: "User"
+                val text = snapshot.child("text").getValue(String::class.java) ?: return
+                val stamp = snapshot.child("createdAt").getValue(Long::class.java) ?: 0L
+                val time = if (stamp > 0) java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(stamp)) else ""
+                val bubble = TextView(this@MainActivity).apply {
+                    this.text = "$sender  ·  $time\n$text"
+                    textSize = 14f
+                    setTextColor(ink)
+                    setPadding(dp(10), dp(8), dp(10), dp(8))
+                    background = rounded(if (snapshot.child("senderUid").getValue(String::class.java) == liveUid) Color.rgb(232, 229, 255) else pale, 12)
+                }
+                messages.addView(bubble, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+                scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+            }
+            override fun onChildChanged(snapshot: DataSnapshot, previousChildName: String?) {}
+            override fun onChildRemoved(snapshot: DataSnapshot) {}
+            override fun onChildMoved(snapshot: DataSnapshot, previousChildName: String?) {}
+            override fun onCancelled(error: DatabaseError) {
+                Toast.makeText(this@MainActivity, "Chat unavailable. Check database rules.", Toast.LENGTH_LONG).show()
+            }
+        }
+        query.addChildEventListener(liveChatListener!!)
+    }
+
+    private fun showIncomingChatPopup(sender: String, message: String) {
+        if (liveChatOpen || isFinishing || !::webHost.isInitialized) return
+
+        // Keep a centered stack so each new message appears below the previous one.
+        var stack = chatPopupStack
+        if (stack == null || stack.parent !== webHost) {
+            stack = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                isClickable = false
+                isFocusable = false
+            }
+            chatPopupStack = stack
+            webHost.addView(
+                stack,
+                FrameLayout.LayoutParams(
+                    -1,
+                    -2,
+                    Gravity.CENTER
+                ).apply {
+                    leftMargin = dp(24).toInt()
+                    rightMargin = dp(24).toInt()
+                }
+            )
+        }
+
+        val popup = TextView(this).apply {
+            text = "$sender: $message"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            background = rounded(navy2, 16)
+            maxLines = 3
+            elevation = dp(8).toFloat()
+            alpha = 0f
+            translationY = -dp(12).toFloat()
+            isClickable = false
+            isFocusable = false
+        }
+        stack.addView(
+            popup,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(8).toInt()
+            }
+        )
+
+        // Fade and slide in, hold briefly, then fade and slide out.
+        popup.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(220L)
+            .start()
+
+        val dismissPopup = Runnable {
+            if (popup.parent === stack) {
+                popup.animate()
+                    .alpha(0f)
+                    .translationY(-dp(10).toFloat())
+                    .setDuration(280L)
+                    .withEndAction {
+                        if (popup.parent === stack) stack.removeView(popup)
+                        if (stack.childCount == 0 && stack.parent === webHost) {
+                            webHost.removeView(stack)
+                            if (chatPopupStack === stack) chatPopupStack = null
+                        }
+                    }
+                    .start()
+            }
+        }
+        // Total popup lifetime is 2 seconds: 1.72s hold + 0.28s exit animation.
+        presenceHandler.postDelayed(dismissPopup, 1720L)
     }
 
     @Suppress("DEPRECATION")
@@ -1668,13 +2791,22 @@ private fun openAccessibilitySettings() {
         else super.onBackPressed()
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (liveUid != null && liveName.isNotBlank()) setPresenceOnline()
+    }
+
+    override fun onStop() {
+        setPresenceOffline()
+        super.onStop()
+    }
+
     override fun onPause() {
         saveTabs()
         super.onPause()
     }
 
     override fun onDestroy() {
-        stopTelegramMonitor()
         // Do not pauseTimers() on tab switches; Android may still throttle background pages.
         tabs.forEach { it.web?.destroy() }
         super.onDestroy()
