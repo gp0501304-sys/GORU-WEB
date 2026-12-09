@@ -1,7 +1,6 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("com.google.gms.google-services")
 }
 
 android {
@@ -12,8 +11,8 @@ android {
         applicationId = "com.example.whitetabs"
         minSdk = 24
         targetSdk = 34
-        versionCode = 12
-        versionName = "3.6"
+        versionCode = 11
+        versionName = "3.5"
     }
 
     compileOptions {
@@ -28,7 +27,4 @@ android {
 
 dependencies {
     implementation("androidx.webkit:webkit:1.17.1")
-    implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
-    implementation("com.google.firebase:firebase-auth")
-    implementation("com.google.firebase:firebase-database")
 }
