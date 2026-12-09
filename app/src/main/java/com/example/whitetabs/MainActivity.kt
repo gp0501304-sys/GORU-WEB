@@ -212,7 +212,7 @@ class MainActivity : Activity() {
         tool("‹", 29) { currentWeb()?.let { if (it.canGoBack()) it.goBack() } }
         tool("›", 29) { currentWeb()?.let { if (it.canGoForward()) it.goForward() } }
         tool("↻", 30) { currentWeb()?.reload() }
-        tool("JS", 38, true) { showJavaScriptEditor() }
+        tool("AUTO+", 38, true) { showFloatingAutoClicker() }
         tool("CLR", 36) { clearTab(activeId) }
         tool("ALL", 42, true) { confirmClearAll() }
         root.addView(addressRow)
@@ -300,7 +300,7 @@ class MainActivity : Activity() {
             bottomMargin = dp(146)
         })
         val autoclickButton = TextView(this).apply {
-            text = "AUTO+"
+            text = "JS"
             textSize = 10f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
@@ -311,10 +311,10 @@ class MainActivity : Activity() {
                 setStroke(dp(2), Color.WHITE)
             }
             elevation = dp(8).toFloat()
-            contentDescription = "Open GORU Automation Studio"
-            setOnClickListener { showFloatingAutoClicker() }
+            contentDescription = "Open JavaScript editor"
+            setOnClickListener { showJavaScriptEditor() }
         }
-        // Autoclick shortcut sits immediately above CONTACT in the right-side floating stack.
+        // JavaScript shortcut sits immediately above CONTACT in the right-side floating stack.
         webHost.addView(autoclickButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply {
             rightMargin = dp(16)
             bottomMargin = dp(210)
