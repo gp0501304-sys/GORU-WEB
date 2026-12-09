@@ -866,7 +866,7 @@ class MainActivity : Activity() {
                 }.show()
         }
 
-        fun addScript(script: JsScript) {
+        fun addScript(script: JsScript, inheritedSyncBaseCode: String? = null) {
             val card = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(5), dp(8), dp(5)); background = rounded(pale, 9) }
             val name = TextView(this).apply {
                 text = script.name
@@ -881,12 +881,16 @@ class MainActivity : Activity() {
                 isFocusable = true
             }
             val toggle = CheckBox(this).apply { text = "ON"; isChecked = script.enabled; setTextColor(ink); textSize = 11f }
-            // Rebuild the original sync template when adding/copying a script.
-            // The copied code may already have the previous script name substituted.
-            val syncTemplate = if (script.syncWord.isNotBlank())
+            // A newly copied script must inherit the source row's original template.
+            // Do not try to recover it using the copy's new name: the code still contains
+            // the source script's substituted name at this point.
+            val syncTemplate = inheritedSyncBaseCode ?: if (script.syncWord.isNotBlank())
                 replaceSyncWord(script.code, script.name, script.syncWord)
             else script.code
-            val row = ScriptEditorRow(name, toggle, script.code, script.syncWord, syncTemplate)
+            val initialCode = if (script.syncWord.isNotBlank())
+                replaceSyncWord(syncTemplate, script.syncWord, script.name)
+            else script.code
+            val row = ScriptEditorRow(name, toggle, initialCode, script.syncWord, syncTemplate)
             name.setOnClickListener { runOneScript(row) }
             name.setOnLongClickListener { renameScript(row); true }
             val edit = button("EDIT", false) { editScript(row) }.apply { textSize = 10f; minWidth = dp(48).toInt() }
@@ -914,9 +918,13 @@ class MainActivity : Activity() {
         val scroll = ScrollView(this).apply { addView(list) }
         outer.addView(scroll, LinearLayout.LayoutParams(-1, dp(330)).apply { topMargin = dp(6) })
         outer.addView(button("+ ADD JAVASCRIPT (COPY LAST)", true) {
-            val previous = rows.lastOrNull()?.let { JsScript(it.name.text.toString(), it.code, it.enabled.isChecked, it.syncWord) }
+            val sourceRow = rows.lastOrNull()
+            val previous = sourceRow?.let { JsScript(it.name.text.toString(), it.code, it.enabled.isChecked, it.syncWord) }
                 ?: JsScript("Script 1", "", true)
-            addScript(JsScript(previous.name + " Copy", previous.code, previous.enabled, previous.syncWord))
+            addScript(
+                JsScript(previous.name + " Copy", previous.code, previous.enabled, previous.syncWord),
+                sourceRow?.syncBaseCode
+            )
             persistRows()
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(5) })
