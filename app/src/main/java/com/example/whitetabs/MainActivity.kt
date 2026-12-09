@@ -1694,7 +1694,6 @@ private fun openAccessibilitySettings() {
     }
 
     override fun onDestroy() {
-        stopTelegramMonitor()
         // Do not pauseTimers() on tab switches; Android may still throttle background pages.
         tabs.forEach { it.web?.destroy() }
         super.onDestroy()
