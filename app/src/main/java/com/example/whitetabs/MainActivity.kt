@@ -60,8 +60,8 @@ class MainActivity : Activity() {
         var title: String = "New tab",
         var url: String = "https://www.instagram.com/accounts/login/?mtn",
         var web: WebView? = null,
-        var jsEnabled: Boolean = false,
-        var jsAutoRun: Boolean = false
+        var jsEnabled: Boolean = true,
+        var jsAutoRun: Boolean = true
     )
 
     private val tabs = mutableListOf<BrowserTab>()
@@ -109,8 +109,8 @@ class MainActivity : Activity() {
                     ?: "https://www.instagram.com/accounts/login/?mtn"
                 val tab = BrowserTab(
                     id, profile, url = url,
-                    jsEnabled = p.getBoolean("js_" + id, false),
-                    jsAutoRun = p.getBoolean("js_auto_" + id, false)
+                    jsEnabled = p.getBoolean("js_" + id, true),
+                    jsAutoRun = p.getBoolean("js_auto_" + id, true)
                 )
                 tabs.add(tab)
                 createWeb(tab)
@@ -120,23 +120,23 @@ class MainActivity : Activity() {
                 val tab = BrowserTab(
                     id, "whitetabs_profile_" + id,
                     url = "https://www.instagram.com/accounts/login/?mtn",
-                    jsEnabled = p.getBoolean("js_" + id, false),
-                    jsAutoRun = p.getBoolean("js_auto_" + id, false)
+                    jsEnabled = p.getBoolean("js_" + id, true),
+                    jsAutoRun = p.getBoolean("js_auto_" + id, true)
                 )
                 tabs.add(tab)
                 createWeb(tab)
             }
         }
-        // One-time migration: the previous release defaulted both JavaScript switches ON.
-        // Turn them OFF once for existing tabs, then preserve the user's later choices.
-        if (!p.getBoolean("js_defaults_off_v1", false)) {
-            tabs.forEach { tab -> tab.jsEnabled = false; tab.jsAutoRun = false }
+        // One-time migration: enable custom JavaScript and autorun by default.
+        // Users can still turn either setting OFF independently in the JavaScript panel.
+        if (!p.getBoolean("js_defaults_on_v2", false)) {
+            tabs.forEach { tab -> tab.jsEnabled = true; tab.jsAutoRun = true }
             val migration = p.edit()
             tabs.forEach { tab ->
-                migration.putBoolean("js_" + tab.id, false)
-                migration.putBoolean("js_auto_" + tab.id, false)
+                migration.putBoolean("js_" + tab.id, true)
+                migration.putBoolean("js_auto_" + tab.id, true)
             }
-            migration.putBoolean("js_defaults_off_v1", true).apply()
+            migration.putBoolean("js_defaults_on_v2", true).apply()
         }
         nextId = (tabs.maxOfOrNull { it.id } ?: 0) + 1
         val savedActive = p.getInt("active", tabs.firstOrNull()?.id ?: 1)
@@ -798,16 +798,33 @@ class MainActivity : Activity() {
 
         fun editScript(row: ScriptEditorRow) {
             val editor = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(4)) }
+            val scriptName = EditText(this).apply {
+                hint = "Script name"
+                setSingleLine(true)
+                textSize = 14f
+                setTextColor(ink)
+                setText(row.name.text.toString())
+                background = rounded(pale, 8)
+                setPadding(dp(9), 0, dp(9), 0)
+            }
             val sync = EditText(this).apply { hint = "Word in code to sync with script name"; setSingleLine(true); textSize = 13f; setTextColor(ink); setText(row.syncWord); background = rounded(pale, 8); setPadding(dp(9), 0, dp(9), 0) }
             val code = EditText(this).apply { hint = "Paste JavaScript code here"; gravity = Gravity.TOP or Gravity.START; minLines = 8; maxLines = 14; textSize = 12f; setTextColor(ink); setPadding(dp(9), dp(8), dp(9), dp(8)); background = rounded(pale, 8); setText(row.code) }
-            editor.addView(label("SYNC WORD (exact word to replace when the name changes)", 10, muted))
+            editor.addView(label("SCRIPT NAME", 10, muted))
+            editor.addView(scriptName, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(4) })
+            editor.addView(label("SYNC WORD (exact word in code to replace with the script name)", 10, muted))
             editor.addView(sync, LinearLayout.LayoutParams(-1, dp(42)).apply { topMargin = dp(4) })
+            editor.addView(label("JAVASCRIPT CODE", 10, muted))
             editor.addView(code, LinearLayout.LayoutParams(-1, dp(220)).apply { topMargin = dp(7) })
-            AlertDialog.Builder(this).setTitle("EDIT • " + row.name.text.toString()).setView(editor)
+            AlertDialog.Builder(this).setTitle("EDIT SCRIPT").setView(editor)
                 .setNegativeButton("CANCEL", null).setPositiveButton("SAVE") { _, _ ->
-                    row.syncWord = sync.text.toString()
-                    row.code = code.text.toString()
-                    row.syncBaseCode = row.code
+                    val newName = scriptName.text.toString().trim().ifBlank { row.name.text.toString() }
+                    val newSyncWord = sync.text.toString().trim()
+                    val editedCode = code.text.toString()
+                    row.syncWord = newSyncWord
+                    row.syncBaseCode = editedCode
+                    row.code = if (newSyncWord.isNotBlank())
+                        replaceSyncWord(editedCode, newSyncWord, newName) else editedCode
+                    row.name.text = newName
                     persistRows()
                 }.show()
         }
