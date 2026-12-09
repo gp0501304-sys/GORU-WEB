@@ -1107,6 +1107,7 @@ class MainActivity : Activity() {
                     val intent = android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).apply {
                         addCategory(android.content.Intent.CATEGORY_OPENABLE)
                         type = "application/json"
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION or android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                         putExtra(android.content.Intent.EXTRA_TITLE, "GORU_WEB_Backup.json")
                     }
                     startActivityForResult(intent, REQUEST_CLOUD_BACKUP_CREATE)
