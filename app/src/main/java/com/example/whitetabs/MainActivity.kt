@@ -52,7 +52,7 @@ class MainActivity : Activity() {
     private val runningIndexes = mutableMapOf<Int, Int>()
     private val taskCallbacks = mutableMapOf<Int, Runnable>()
     private val taskRetries = mutableMapOf<Int, Int>()
-    private data class JsScript(val name: String, val code: String, val enabled: Boolean = true, val syncWord: String = "")
+    private data class JsScript(val name: String, val code: String, val enabled: Boolean = true, val syncWord: String = "", val syncBaseCode: String = "")
 
     private data class BrowserTab(
         val id: Int,
@@ -724,14 +724,14 @@ class MainActivity : Activity() {
             val array = JSONArray(raw)
             MutableList(array.length()) { i ->
                 val item = array.getJSONObject(i)
-                JsScript(item.optString("name", "Script " + (i + 1)), item.optString("code", ""), item.optBoolean("enabled", true), item.optString("syncWord", ""))
+                JsScript(item.optString("name", "Script " + (i + 1)), item.optString("code", ""), item.optBoolean("enabled", true), item.optString("syncWord", ""), item.optString("syncBaseCode", ""))
             }
         } catch (_: Exception) { mutableListOf() }
     }
 
     private fun saveScripts(tabId: Int, scripts: List<JsScript>) {
         val array = JSONArray()
-        scripts.forEach { script -> array.put(JSONObject().put("name", script.name).put("code", script.code).put("enabled", script.enabled).put("syncWord", script.syncWord)) }
+        scripts.forEach { script -> array.put(JSONObject().put("name", script.name).put("code", script.code).put("enabled", script.enabled).put("syncWord", script.syncWord).put("syncBaseCode", script.syncBaseCode)) }
         getSharedPreferences("browser", MODE_PRIVATE).edit().putString("scripts_" + tabId, array.toString()).apply()
     }
 
@@ -773,7 +773,7 @@ class MainActivity : Activity() {
 
         fun persistRows() {
             val scripts = rows.mapIndexed { i, row ->
-                JsScript(row.name.text.toString().ifBlank { "Script " + (i + 1) }, row.code, row.enabled.isChecked, row.syncWord)
+                JsScript(row.name.text.toString().ifBlank { "Script " + (i + 1) }, row.code, row.enabled.isChecked, row.syncWord, row.syncBaseCode)
             }
             saveScripts(t.id, scripts)
         }
@@ -834,12 +834,15 @@ class MainActivity : Activity() {
                     val newName = scriptName.text.toString().trim().ifBlank { row.name.text.toString() }
                     val newSyncWord = sync.text.toString().trim()
                     val editedCode = code.text.toString()
+                    // Preserve the original template when the sync token is unchanged.
+                    // This is essential for copied scripts and names containing spaces.
+                    val oldName = row.name.text.toString()
+                    row.syncBaseCode = when {
+                        newSyncWord.isBlank() -> editedCode
+                        newSyncWord == row.syncWord && row.syncBaseCode.isNotEmpty() -> row.syncBaseCode
+                        else -> editedCode.replace(oldName, newSyncWord)
+                    }
                     row.syncWord = newSyncWord
-                    // Keep a reusable template: copied scripts may already contain the
-                    // previous script name where the sync word used to be.
-                    row.syncBaseCode = if (newSyncWord.isNotBlank())
-                        replaceSyncWord(editedCode, row.name.text.toString(), newSyncWord)
-                    else editedCode
                     row.code = if (newSyncWord.isNotBlank())
                         replaceSyncWord(row.syncBaseCode, newSyncWord, newName) else editedCode
                     row.name.text = newName
@@ -884,9 +887,10 @@ class MainActivity : Activity() {
             // A newly copied script must inherit the source row's original template.
             // Do not try to recover it using the copy's new name: the code still contains
             // the source script's substituted name at this point.
-            val syncTemplate = inheritedSyncBaseCode ?: if (script.syncWord.isNotBlank())
-                replaceSyncWord(script.code, script.name, script.syncWord)
-            else script.code
+            val syncTemplate = script.syncBaseCode.takeIf { it.isNotEmpty() }
+                ?: inheritedSyncBaseCode
+                ?: if (script.syncWord.isNotBlank()) replaceSyncWord(script.code, script.name, script.syncWord)
+                else script.code
             val initialCode = if (script.syncWord.isNotBlank())
                 replaceSyncWord(syncTemplate, script.syncWord, script.name)
             else script.code
@@ -919,7 +923,7 @@ class MainActivity : Activity() {
         outer.addView(scroll, LinearLayout.LayoutParams(-1, dp(330)).apply { topMargin = dp(6) })
         outer.addView(button("+ ADD JAVASCRIPT (COPY LAST)", true) {
             val sourceRow = rows.lastOrNull()
-            val previous = sourceRow?.let { JsScript(it.name.text.toString(), it.code, it.enabled.isChecked, it.syncWord) }
+            val previous = sourceRow?.let { JsScript(it.name.text.toString(), it.code, it.enabled.isChecked, it.syncWord, it.syncBaseCode) }
                 ?: JsScript("Script 1", "", true)
             addScript(
                 JsScript(previous.name + " Copy", previous.code, previous.enabled, previous.syncWord),
