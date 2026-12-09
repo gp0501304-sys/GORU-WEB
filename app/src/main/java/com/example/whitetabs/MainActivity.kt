@@ -2694,7 +2694,7 @@ private fun openAccessibilitySettings() {
             setPadding(dp(16), dp(12), dp(16), dp(12))
             background = rounded(navy2, 16)
             maxLines = 3
-            elevation = dp(8)
+            elevation = dp(8).toFloat()
             alpha = 0f
             translationY = -dp(12).toFloat()
             isClickable = false
