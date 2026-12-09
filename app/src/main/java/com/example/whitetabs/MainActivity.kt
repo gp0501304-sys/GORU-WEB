@@ -484,6 +484,9 @@ class MainActivity : Activity() {
         w.settings.domStorageEnabled = true
         w.settings.databaseEnabled = true
         w.settings.loadsImagesAutomatically = true
+        w.settings.cacheMode = android.webkit.WebSettings.LOAD_DEFAULT
+        android.webkit.CookieManager.getInstance().setAcceptCookie(true)
+        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
         w.settings.javaScriptCanOpenWindowsAutomatically = false
         w.settings.setSupportMultipleWindows(false)
         w.setBackgroundColor(Color.WHITE)
@@ -492,6 +495,17 @@ class MainActivity : Activity() {
                 if (tab.id == activeId) {
                     progress.visibility = View.VISIBLE
                     if (url != null) address.setText(url)
+                }
+            }
+            override fun onReceivedError(view: WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
+                if (request?.isForMainFrame == true && tab.id == activeId) {
+                    progress.visibility = View.GONE
+                    Toast.makeText(this@MainActivity, "Page load failed: " + (error?.description?.toString() ?: "network error"), Toast.LENGTH_LONG).show()
+                }
+            }
+            override fun onReceivedHttpError(view: WebView?, request: android.webkit.WebResourceRequest?, response: android.webkit.WebResourceResponse?) {
+                if (request?.isForMainFrame == true && tab.id == activeId && (response?.statusCode ?: 200) >= 400) {
+                    Toast.makeText(this@MainActivity, "Website returned HTTP " + response?.statusCode, Toast.LENGTH_LONG).show()
                 }
             }
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -709,7 +723,7 @@ class MainActivity : Activity() {
         getSharedPreferences("browser", MODE_PRIVATE).edit().putString("scripts_" + tabId, array.toString()).apply()
     }
 
-    private data class ScriptEditorRow(val name: EditText, val enabled: CheckBox, var code: String, var syncWord: String)
+    private data class ScriptEditorRow(val name: EditText, val enabled: CheckBox, var code: String, var syncWord: String, var syncBaseCode: String)
 
     // Replace only the explicitly selected sync word, as a whole JavaScript identifier/word.
     private fun replaceSyncWord(code: String, oldWord: String, newWord: String): String {
@@ -739,27 +753,38 @@ class MainActivity : Activity() {
                 .setNegativeButton("CANCEL", null).setPositiveButton("SAVE") { _, _ ->
                     row.syncWord = sync.text.toString()
                     row.code = code.text.toString()
+                    row.syncBaseCode = row.code
                 }.show()
         }
         fun addScript(script: JsScript) {
             val card = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(5), dp(8), dp(5)); background = rounded(pale, 9) }
             val name = EditText(this).apply { setSingleLine(true); hint = "Script name"; textSize = 13f; setTextColor(ink); setText(script.name); background = rounded(Color.WHITE, 8); setPadding(dp(8), 0, dp(8), 0) }
             val toggle = CheckBox(this).apply { text = "ON"; isChecked = script.enabled; setTextColor(ink); textSize = 11f }
-            val edit = button("EDIT", false) { rows.firstOrNull { it.name === name }?.let { editScript(it) } }.apply { textSize = 10f; minWidth = dp(48).toInt() }
-            val row = ScriptEditorRow(name, toggle, script.code, script.syncWord)
+            val row = ScriptEditorRow(name, toggle, script.code, script.syncWord, script.code)
+            val edit = button("EDIT", false) { editScript(row) }.apply { textSize = 10f; minWidth = dp(48).toInt() }
+            val delete = button("DEL", false) {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Delete script?")
+                    .setMessage("Delete \"" + name.text.toString() + "\"?")
+                    .setNegativeButton("CANCEL", null)
+                    .setPositiveButton("DELETE") { _, _ ->
+                        rows.remove(row)
+                        list.removeView(card)
+                    }.show()
+            }.apply { textSize = 9f; minWidth = dp(38).toInt(); setTextColor(Color.rgb(194, 65, 85)) }
             name.addTextChangedListener(object : android.text.TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                     val newName = s?.toString().orEmpty()
-                    if (row.syncWord.isNotBlank()) {
-                        row.code = replaceSyncWord(row.code, row.syncWord, newName)
-                        row.syncWord = newName
+                    if (newName.isNotBlank() && row.syncWord.isNotBlank()) {
+                        row.code = replaceSyncWord(row.syncBaseCode, row.syncWord, newName)
                     }
                 }
                 override fun afterTextChanged(s: android.text.Editable?) {}
             })
             card.addView(name, LinearLayout.LayoutParams(0, dp(40), 1f))
-            card.addView(edit, LinearLayout.LayoutParams(dp(52), dp(38)).apply { leftMargin = dp(4) })
+            card.addView(edit, LinearLayout.LayoutParams(dp(48), dp(38)).apply { leftMargin = dp(3) })
+            card.addView(delete, LinearLayout.LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(2) })
             card.addView(toggle)
             rows.add(row)
             list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
