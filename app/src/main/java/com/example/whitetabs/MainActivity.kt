@@ -187,11 +187,17 @@ class MainActivity : Activity() {
         // Compact navigation toolbar shares this row with a short address field.
         // The address field occupies approximately one quarter of the screen width.
         addressRow.addView(address, LinearLayout.LayoutParams(
-            (resources.displayMetrics.widthPixels / 4 - dp(8)).coerceAtLeast(dp(72)),
+            (resources.displayMetrics.widthPixels / 5 - dp(8)).coerceAtLeast(dp(58)),
             dp(42).toInt()
         ))
         addressRow.addView(button("GO", true) { navigate() },
-            LinearLayout.LayoutParams(dp(34).toInt(), dp(40).toInt()).apply { leftMargin = dp(4).toInt() })
+            LinearLayout.LayoutParams(dp(30).toInt(), dp(40).toInt()).apply { leftMargin = dp(3).toInt() })
+        addressRow.addView(button("COOKIE", false) { showPageCookies() }.apply {
+            textSize = 8f
+            contentDescription = "View and copy cookies for the current webpage"
+        }, LinearLayout.LayoutParams(dp(46).toInt(), dp(40).toInt()).apply {
+            leftMargin = dp(3).toInt()
+        })
 
         fun tool(text: String, width: Int, primary: Boolean = false, action: () -> Unit) {
             val b = button(text, primary, action).apply {
@@ -210,12 +216,12 @@ class MainActivity : Activity() {
                 leftMargin = dp(3).toInt()
             })
         }
-        tool("‹", 29) { currentWeb()?.let { if (it.canGoBack()) it.goBack() } }
-        tool("›", 29) { currentWeb()?.let { if (it.canGoForward()) it.goForward() } }
-        tool("↻", 30) { currentWeb()?.reload() }
-        tool("AUTO+", 38, true) { showFloatingAutoClicker() }
-        tool("CLR", 36) { clearTab(activeId) }
-        tool("ALL", 42, true) { confirmClearAll() }
+        tool("‹", 24) { currentWeb()?.let { if (it.canGoBack()) it.goBack() } }
+        tool("›", 24) { currentWeb()?.let { if (it.canGoForward()) it.goForward() } }
+        tool("↻", 24) { currentWeb()?.reload() }
+        tool("AUTO+", 34, true) { showFloatingAutoClicker() }
+        tool("CLR", 30) { clearTab(activeId) }
+        tool("ALL", 34, true) { confirmClearAll() }
         root.addView(addressRow)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -341,6 +347,54 @@ class MainActivity : Activity() {
             bottomMargin = dp(274)
         })
         setContentView(root)
+    }
+
+    private fun showPageCookies() {
+        val web = currentWeb()
+        val pageUrl = web?.url
+        if (web == null || pageUrl.isNullOrBlank()) {
+            Toast.makeText(this, "No webpage is currently open.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val cookieText = try {
+            WebViewCompat.getProfile(web).cookieManager.getCookie(pageUrl).orEmpty()
+        } catch (_: Exception) {
+            Toast.makeText(this, "Unable to read cookies for this tab.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val displayText = if (cookieText.isBlank()) "No cookies are available for this webpage." else cookieText
+        val cookieView = TextView(this).apply {
+            text = displayText
+            textSize = 13f
+            setTextColor(ink)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setTextIsSelectable(true)
+            background = rounded(pale, 12)
+        }
+        val scroll = ScrollView(this).apply {
+            addView(cookieView)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Webpage Cookies")
+            .setMessage(hostName(pageUrl) + "\nCookies may contain login/session tokens. Keep them private.")
+            .setView(scroll)
+            .setNegativeButton("CLOSE", null)
+            .setPositiveButton("COPY", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (cookieText.isBlank()) {
+                    Toast.makeText(this, "There are no cookies to copy.", Toast.LENGTH_SHORT).show()
+                } else {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Webpage cookies", cookieText))
+                    Toast.makeText(this, "Cookies copied. Keep them private.", Toast.LENGTH_LONG).show()
+                    dialog.dismiss()
+                }
+            }
+        }
+        dialog.show()
     }
 
     private fun showContactLinks() {
