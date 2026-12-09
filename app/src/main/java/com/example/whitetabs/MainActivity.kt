@@ -84,10 +84,6 @@ class MainActivity : Activity() {
     private val muted = Color.rgb(116, 126, 148)
     private val pale = Color.rgb(243, 245, 251)
     private val dp: Float get() = resources.displayMetrics.density
-    @Volatile private var telegramRunning = false
-    @Volatile private var telegramConnection: HttpURLConnection? = null
-    private var telegramExecutor: ExecutorService? = null
-    private val telegramKeyAlias = "goru_telegram_token_key"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -139,194 +135,6 @@ class MainActivity : Activity() {
         saveTabs()
     }
 
-
-    private fun showTelegramSettings() {
-        val savedToken = readTelegramToken()
-        val field = EditText(this).apply {
-            hint = "Paste Telegram bot token here"
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine(true)
-            setText(savedToken ?: "")
-        }
-        val message = TextView(this).apply {
-            text = "Monitors all groups and supergroups while GORU WEB is open. The token is encrypted on this device and is never sent to our servers. Do not share it with anyone."
-            textSize = 13f
-            setTextColor(muted)
-            setPadding(0, dp(8), 0, dp(8))
-        }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(4), dp(20), dp(4))
-            addView(message)
-            addView(field, LinearLayout.LayoutParams(-1, dp(50)))
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Telegram vibration")
-            .setView(content)
-            .setNegativeButton("CLOSE", null)
-            .setNeutralButton("REMOVE TOKEN") { _, _ ->
-                getSharedPreferences("telegram_secure", MODE_PRIVATE).edit()
-                    .remove("encrypted_token").remove("offset").remove("initialized").apply()
-                stopTelegramMonitor()
-                Toast.makeText(this, "Telegram token removed", Toast.LENGTH_SHORT).show()
-            }
-            .setPositiveButton("SAVE & START") { _, _ ->
-                val token = field.text.toString().trim()
-                if (token.isBlank()) {
-                    Toast.makeText(this, "Enter your bot token", Toast.LENGTH_SHORT).show()
-                } else if (!saveTelegramToken(token)) {
-                    Toast.makeText(this, "Could not securely save the token on this device", Toast.LENGTH_LONG).show()
-                } else {
-                    getSharedPreferences("telegram_secure", MODE_PRIVATE).edit()
-                        .remove("offset").putBoolean("initialized", false).apply()
-                    startTelegramMonitor()
-                    Toast.makeText(this, "Telegram monitoring will start while GORU WEB is open", Toast.LENGTH_LONG).show()
-                }
-            }.show()
-    }
-
-    private fun telegramSecretKey(): SecretKey {
-        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val existing = keyStore.getKey(telegramKeyAlias, null)
-        if (existing is SecretKey) return existing
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        generator.init(
-            KeyGenParameterSpec.Builder(
-                telegramKeyAlias,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-            ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setRandomizedEncryptionRequired(true)
-                .build()
-        )
-        return generator.generateKey()
-    }
-
-    private fun saveTelegramToken(token: String): Boolean = try {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, telegramSecretKey())
-        val encrypted = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
-        val combined = cipher.iv + encrypted
-        getSharedPreferences("telegram_secure", MODE_PRIVATE).edit()
-            .putString("encrypted_token", Base64.encodeToString(combined, Base64.NO_WRAP))
-            .apply()
-        true
-    } catch (_: Exception) { false }
-
-    private fun readTelegramToken(): String? {
-        return try {
-            val encoded = getSharedPreferences("telegram_secure", MODE_PRIVATE)
-                .getString("encrypted_token", null) ?: return null
-            val combined = Base64.decode(encoded, Base64.NO_WRAP)
-            if (combined.size <= 12) return null
-            val iv = combined.copyOfRange(0, 12)
-            val encrypted = combined.copyOfRange(12, combined.size)
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, telegramSecretKey(), GCMParameterSpec(128, iv))
-            String(cipher.doFinal(encrypted), Charsets.UTF_8)
-        } catch (_: Exception) { null }
-    }
-
-    private fun startTelegramMonitor() {
-        if (telegramRunning) return
-        val token = readTelegramToken() ?: return
-        telegramRunning = true
-        telegramExecutor = Executors.newSingleThreadExecutor()
-        telegramExecutor?.execute {
-            val prefs = getSharedPreferences("telegram_secure", MODE_PRIVATE)
-            var initialized = prefs.getBoolean("initialized", false)
-            var offset = prefs.getLong("offset", 0L)
-            var errorShown = false
-            while (telegramRunning && !Thread.currentThread().isInterrupted) {
-                var connection: HttpURLConnection? = null
-                try {
-                    val query = StringBuilder("timeout=10&allowed_updates=%5B%22message%22%5D")
-                    if (offset > 0L) query.append("&offset=").append(offset)
-                    connection = (URL("https://api.telegram.org/bot" + token + "/getUpdates?" + query).openConnection() as HttpURLConnection).apply {
-                        requestMethod = "GET"
-                        connectTimeout = 15000
-                        readTimeout = 20000
-                    }
-                    telegramConnection = connection
-                    val responseCode = connection.responseCode
-                    val stream = if (responseCode in 200..299) connection.inputStream else connection.errorStream
-                    val body = stream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                    val json = JSONObject(body)
-                    if (!json.optBoolean("ok", false)) {
-                        val description = json.optString("description", "Telegram API error")
-                        if (responseCode == 409 || description.contains("webhook", true)) {
-                            if (!errorShown) {
-                                errorShown = true
-                                taskHandler.post {
-                                    Toast.makeText(this, "Telegram bot has a webhook or another polling session. Disable its webhook and stop other polling clients.", Toast.LENGTH_LONG).show()
-                                }
-                            }
-                            break
-                        }
-                        throw IllegalStateException(description)
-                    }
-                    val updates = json.optJSONArray("result") ?: JSONArray()
-                    for (i in 0 until updates.length()) {
-                        val update = updates.optJSONObject(i) ?: continue
-                        val updateId = update.optLong("update_id", -1L)
-                        if (updateId >= 0L) {
-                            offset = maxOf(offset, updateId + 1L)
-                            prefs.edit().putLong("offset", offset).apply()
-                        }
-                        val msg = update.optJSONObject("message") ?: continue
-                        val chat = msg.optJSONObject("chat") ?: continue
-                        val type = chat.optString("type", "")
-                        if (initialized && (type == "group" || type == "supergroup")) {
-                            taskHandler.post { if (telegramRunning) vibrateForTelegramMessage() }
-                        }
-                    }
-                    if (!initialized) {
-                        initialized = true
-                        prefs.edit().putBoolean("initialized", true).apply()
-                    }
-                    errorShown = false
-                } catch (e: Exception) {
-                    if (telegramRunning && !Thread.currentThread().isInterrupted && !errorShown) {
-                        errorShown = true
-                        val detail = e.message?.take(100) ?: "Network error"
-                        taskHandler.post {
-                            Toast.makeText(this, "Telegram monitor: $detail", Toast.LENGTH_LONG).show()
-                        }
-                    }
-                    try { Thread.sleep(3000) } catch (_: InterruptedException) { break }
-                } finally {
-                    connection?.disconnect()
-                    if (telegramConnection === connection) telegramConnection = null
-                }
-            }
-            telegramRunning = false
-        }
-    }
-
-    private fun vibrateForTelegramMessage() {
-        try {
-            val vibrator = if (Build.VERSION.SDK_INT >= 31) {
-                (getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as android.os.VibratorManager).defaultVibrator
-            } else {
-                @Suppress("DEPRECATION")
-                (getSystemService(Context.VIBRATOR_SERVICE) as Vibrator)
-            }
-            if (Build.VERSION.SDK_INT >= 26) {
-                vibrator.vibrate(VibrationEffect.createOneShot(350L, VibrationEffect.DEFAULT_AMPLITUDE))
-            } else {
-                @Suppress("DEPRECATION")
-                vibrator.vibrate(350L)
-            }
-        } catch (_: Exception) { }
-    }
-
-    private fun stopTelegramMonitor() {
-        telegramRunning = false
-        telegramConnection?.disconnect()
-        telegramConnection = null
-        telegramExecutor?.shutdownNow()
-        telegramExecutor = null
-    }
 
     private fun showUnsupported() {
         val root = LinearLayout(this).apply {
@@ -419,10 +227,6 @@ class MainActivity : Activity() {
             textSize = 10f
             contentDescription = "Go to next tab"
         }, LinearLayout.LayoutParams(dp(57).toInt(), dp(34).toInt()).apply { rightMargin = dp(6) })
-        tabHeading.addView(button("TG", true) { showTelegramSettings() }.apply {
-            textSize = 10f
-            contentDescription = "Telegram group vibration settings"
-        }, LinearLayout.LayoutParams(dp(38).toInt(), dp(34).toInt()).apply { rightMargin = dp(5) })
         countLabel = label("10 / 40 TABS", 10, muted, true)
         tabHeading.addView(countLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
         tabHeading.addView(button("+", true) { addTab("https://www.instagram.com/accounts/login/?mtn") }.apply {
@@ -1864,13 +1668,7 @@ private fun openAccessibilitySettings() {
         else super.onBackPressed()
     }
 
-    override fun onResume() {
-        super.onResume()
-        startTelegramMonitor()
-    }
-
     override fun onPause() {
-        stopTelegramMonitor()
         saveTabs()
         super.onPause()
     }
