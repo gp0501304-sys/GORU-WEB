@@ -2244,13 +2244,20 @@ private fun openAccessibilitySettings() {
         val uid = liveUid ?: return
         if (liveName.isBlank()) return
         val userRef = liveDatabase.getReference("users").child(uid)
-        userRef.updateChildren(
-            mapOf(
-                "displayName" to liveName,
-                "online" to true,
-                "onlineSince" to ServerValue.TIMESTAMP
-            )
-        )
+        liveDatabase.getReference("bannedUsers").child(uid).get()
+            .addOnSuccessListener { banSnapshot ->
+                if (banSnapshot.getValue(Boolean::class.java) == true) {
+                    userRef.removeValue()
+                    return@addOnSuccessListener
+                }
+                userRef.updateChildren(
+                    mapOf(
+                        "displayName" to liveName,
+                        "online" to true,
+                        "onlineSince" to ServerValue.TIMESTAMP
+                    )
+                )
+            }
     }
 
     private fun setPresenceOffline() {
@@ -2444,10 +2451,21 @@ private fun openAccessibilitySettings() {
                                 .setMessage("Remove $name from the Live Users list and block chat messages from this account?")
                                 .setNegativeButton("CANCEL", null)
                                 .setPositiveButton("REMOVE") { _, _ ->
+                                    status.text = "Removing user…"
                                     banRef.setValue(true)
-                                    liveDatabase.getReference("users").child(uid).removeValue()
-                                    Toast.makeText(this@MainActivity, "User removed and blocked from chat", Toast.LENGTH_SHORT).show()
-                                    loadAdminData()
+                                        .addOnSuccessListener {
+                                            liveDatabase.getReference("users").child(uid).removeValue()
+                                                .addOnSuccessListener {
+                                                    Toast.makeText(this@MainActivity, "User removed and blocked", Toast.LENGTH_SHORT).show()
+                                                    loadAdminData()
+                                                }
+                                                .addOnFailureListener {
+                                                    status.text = "Ban saved, but presence removal failed. Check Firebase rules."
+                                                }
+                                        }
+                                        .addOnFailureListener {
+                                            status.text = "Could not block user. Check bannedUsers database rules."
+                                        }
                                 }.show()
                         }, LinearLayout.LayoutParams(0, dp(38), 1f))
                     }
