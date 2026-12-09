@@ -2730,7 +2730,8 @@ private fun openAccessibilitySettings() {
                     .start()
             }
         }
-        presenceHandler.postDelayed(dismissPopup, 2720L)
+        // Total popup lifetime is 2 seconds: 1.72s hold + 0.28s exit animation.
+        presenceHandler.postDelayed(dismissPopup, 1720L)
     }
 
     @Suppress("DEPRECATION")
