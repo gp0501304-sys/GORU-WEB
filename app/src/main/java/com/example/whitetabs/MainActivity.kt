@@ -113,6 +113,7 @@ class MainActivity : Activity() {
     private var liveChatMessages: LinearLayout? = null
     private var liveChatScroll: ScrollView? = null
     private var liveChatOpen = false
+    private var chatPopupStack: LinearLayout? = null
     private var notificationChatListener: ChildEventListener? = null
     private var notificationInitialized = false
     private var connectedListener: ValueEventListener? = null
@@ -2661,20 +2662,75 @@ private fun openAccessibilitySettings() {
     }
 
     private fun showIncomingChatPopup(sender: String, message: String) {
-        if (liveChatOpen || isFinishing) return
+        if (liveChatOpen || isFinishing || !::webHost.isInitialized) return
+
+        // Keep a centered stack so each new message appears below the previous one.
+        var stack = chatPopupStack
+        if (stack == null || stack.parent !== webHost) {
+            stack = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                isClickable = false
+                isFocusable = false
+            }
+            chatPopupStack = stack
+            webHost.addView(
+                stack,
+                FrameLayout.LayoutParams(
+                    -1,
+                    -2,
+                    Gravity.CENTER
+                ).apply {
+                    leftMargin = dp(24).toInt()
+                    rightMargin = dp(24).toInt()
+                }
+            )
+        }
+
         val popup = TextView(this).apply {
             text = "$sender: $message"
-            textSize = 13f
+            textSize = 14f
             setTextColor(Color.WHITE)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
             background = rounded(navy2, 16)
-            maxLines = 2
+            maxLines = 3
+            elevation = dp(8)
+            alpha = 0f
+            translationY = -dp(12)
+            isClickable = false
+            isFocusable = false
         }
-        val toast = Toast(this)
-        toast.view = popup
-        toast.duration = Toast.LENGTH_LONG
-        toast.setGravity(Gravity.BOTTOM or Gravity.FILL_HORIZONTAL, 0, dp(64))
-        toast.show()
+        stack.addView(
+            popup,
+            LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(8).toInt()
+            }
+        )
+
+        // Fade and slide in, hold briefly, then fade and slide out.
+        popup.animate()
+            .alpha(1f)
+            .translationY(0f)
+            .setDuration(220L)
+            .start()
+
+        val dismissPopup = Runnable {
+            if (popup.parent === stack) {
+                popup.animate()
+                    .alpha(0f)
+                    .translationY(-dp(10))
+                    .setDuration(280L)
+                    .withEndAction {
+                        if (popup.parent === stack) stack.removeView(popup)
+                        if (stack.childCount == 0 && stack.parent === webHost) {
+                            webHost.removeView(stack)
+                            if (chatPopupStack === stack) chatPopupStack = null
+                        }
+                    }
+                    .start()
+            }
+        }
+        presenceHandler.postDelayed(dismissPopup, 2720L)
     }
 
     @Suppress("DEPRECATION")
