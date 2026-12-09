@@ -2407,6 +2407,11 @@ private fun openAccessibilitySettings() {
         content.addView(usersHeading)
         val usersBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(usersBox)
+        content.addView(label("BANNED USERS", 14, ink, true).apply {
+            setPadding(0, dp(12), 0, dp(4))
+        })
+        val bannedBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(bannedBox)
         content.addView(label("CHAT MESSAGES", 14, ink, true).apply {
             setPadding(0, dp(12), 0, dp(4))
         })
@@ -2477,6 +2482,46 @@ private fun openAccessibilitySettings() {
             }.addOnFailureListener {
                 status.text = "Could not load users. Check Firebase database rules."
             }
+            liveDatabase.getReference("bannedUsers").get()
+                .addOnSuccessListener { bannedSnapshot ->
+                    if (!dialog.isShowing) return@addOnSuccessListener
+                    bannedBox.removeAllViews()
+                    val bannedEntries = bannedSnapshot.children.filter {
+                        it.getValue(Boolean::class.java) == true
+                    }
+                    if (bannedEntries.isEmpty()) {
+                        bannedBox.addView(label("No banned users.", 12, muted))
+                    } else {
+                        bannedEntries.forEach { bannedUser ->
+                            val bannedUid = bannedUser.key ?: return@forEach
+                            val row = LinearLayout(this).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                setPadding(dp(6), dp(6), dp(6), dp(6))
+                            }
+                            row.addView(label(bannedUid, 11, ink), LinearLayout.LayoutParams(0, -2, 1f))
+                            row.addView(button("UNBAN", true) {
+                                AlertDialog.Builder(this@MainActivity)
+                                    .setMessage("Unban this user? They will be allowed to send chat messages again.")
+                                    .setNegativeButton("CANCEL", null)
+                                    .setPositiveButton("UNBAN") { _, _ ->
+                                        liveDatabase.getReference("bannedUsers").child(bannedUid).removeValue()
+                                            .addOnSuccessListener {
+                                                Toast.makeText(this@MainActivity, "User unbanned", Toast.LENGTH_SHORT).show()
+                                                loadAdminData()
+                                            }
+                                            .addOnFailureListener {
+                                                Toast.makeText(this@MainActivity, "Unban failed. Check Firebase rules.", Toast.LENGTH_LONG).show()
+                                            }
+                                    }.show()
+                            }, LinearLayout.LayoutParams(dp(84), dp(36)))
+                            bannedBox.addView(row)
+                        }
+                    }
+                }
+                .addOnFailureListener {
+                    bannedBox.addView(label("Could not load banned users. Check Firebase rules.", 12, muted))
+                }
             liveDatabase.getReference("chat").orderByChild("createdAt").limitToLast(100).get()
                 .addOnSuccessListener { messages ->
                     if (!dialog.isShowing) return@addOnSuccessListener
