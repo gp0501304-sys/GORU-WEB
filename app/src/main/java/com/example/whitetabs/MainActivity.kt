@@ -2411,6 +2411,11 @@ private fun openAccessibilitySettings() {
 
     // Shared-password Admin Panel. This is a client-side convenience gate only.
     private fun showAdminPasswordPrompt() {
+        val adminPrefs = getSharedPreferences("admin_security", MODE_PRIVATE)
+        if (adminPrefs.getBoolean("admin_unlocked", false)) {
+            showAdminPanel()
+            return
+        }
         val passwordField = EditText(this).apply {
             hint = "Admin password"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -2429,6 +2434,7 @@ private fun openAccessibilitySettings() {
                     .digest(passwordField.text.toString().toByteArray())
                     .joinToString("") { byte -> "%02x".format(byte) }
                 if (enteredHash == "ece53501e74e15972cf3ef3e01d1b36777995f5512a62a7fadf95cd8ba7bfdba") {
+                    adminPrefs.edit().putBoolean("admin_unlocked", true).apply()
                     dialog.dismiss()
                     showAdminPanel()
                 } else {
