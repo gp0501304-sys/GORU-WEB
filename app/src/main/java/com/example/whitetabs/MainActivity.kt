@@ -2271,21 +2271,25 @@ private fun openAccessibilitySettings() {
     private fun attachChatNotifications() {
         if (notificationChatListener != null) return
         val query = liveDatabase.getReference("chat").limitToLast(1)
-        notificationChatListener = object : ChildEventListener {
-            override fun onChildAdded(snapshot: DataSnapshot, previousChildName: String?) {
-                if (!notificationInitialized) { notificationInitialized = true; return }
-                if (snapshot.child("senderUid").getValue(String::class.java) == liveUid) return
-                val sender = snapshot.child("senderName").getValue(String::class.java) ?: "User"
-                val message = snapshot.child("text").getValue(String::class.java) ?: return
-                showIncomingChatPopup(sender, message)
+        query.get().addOnSuccessListener { initial ->
+            val previousKey = initial.children.lastOrNull()?.key
+            notificationChatListener = object : ChildEventListener {
+                override fun onChildAdded(snapshot: DataSnapshot, previousChildName: String?) {
+                    if (snapshot.key == previousKey) return
+                    if (snapshot.child("senderUid").getValue(String::class.java) == liveUid) return
+                    val sender = snapshot.child("senderName").getValue(String::class.java) ?: "User"
+                    val message = snapshot.child("text").getValue(String::class.java) ?: return
+                    showIncomingChatPopup(sender, message)
+                }
+                override fun onChildChanged(snapshot: DataSnapshot, previousChildName: String?) {}
+                override fun onChildRemoved(snapshot: DataSnapshot) {}
+                override fun onChildMoved(snapshot: DataSnapshot, previousChildName: String?) {}
+                override fun onCancelled(error: DatabaseError) {}
             }
-            override fun onChildChanged(snapshot: DataSnapshot, previousChildName: String?) {}
-            override fun onChildRemoved(snapshot: DataSnapshot) {}
-            override fun onChildMoved(snapshot: DataSnapshot, previousChildName: String?) {}
-            override fun onCancelled(error: DatabaseError) {}
+            query.addChildEventListener(notificationChatListener!!)
         }
-        query.addChildEventListener(notificationChatListener!!)
     }
+
     private fun showLiveUsers() {
         if (liveUid == null) {
             Toast.makeText(this, "Connecting to Live Users…", Toast.LENGTH_SHORT).show()
