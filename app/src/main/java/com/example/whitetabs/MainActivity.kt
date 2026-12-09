@@ -48,6 +48,13 @@ class MainActivity : Activity() {
     private data class TaskAction(val kind: String, val selector: String, val value: String = "", var delayMs: Long = 1000L)
     private data class SavedTask(val id: Long, val name: String, val actions: List<TaskAction>, val intervalMs: Long = 1000L, val textCondition: String = "", val imageCondition: String = "", val logic: String = "AND")
     private val taskHandler = Handler(Looper.getMainLooper())
+    private val cloudBackupHandler = Handler(Looper.getMainLooper())
+    private val cloudBackupExecutor = Executors.newSingleThreadExecutor()
+    private var restoringCloudBackup = false
+    private val cloudBackupListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key != CLOUD_BACKUP_URI_KEY && !restoringCloudBackup) scheduleCloudBackup()
+    }
+    private val cloudBackupRunnable = Runnable { scheduleCloudBackupWrite() }
     private val runningTasks = mutableMapOf<Int, SavedTask>()
     private val runningIndexes = mutableMapOf<Int, Int>()
     private val taskCallbacks = mutableMapOf<Int, Runnable>()
@@ -145,6 +152,8 @@ class MainActivity : Activity() {
         showActive()
         renderTabs()
         saveTabs()
+        getSharedPreferences("browser", MODE_PRIVATE)
+            .registerOnSharedPreferenceChangeListener(cloudBackupListener)
     }
 
 
@@ -247,6 +256,10 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(57).toInt(), dp(34).toInt()).apply { rightMargin = dp(6) })
         countLabel = label("10 / 40 TABS", 10, muted, true)
         tabHeading.addView(countLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
+        tabHeading.addView(button("☁", false) { showCloudBackupOptions() }.apply {
+            textSize = 18f
+            contentDescription = "Google Drive backup and restore"
+        }, LinearLayout.LayoutParams(dp(34).toInt(), dp(34).toInt()).apply { rightMargin = dp(4) })
         tabHeading.addView(button("+", true) { addTab("https://www.instagram.com/accounts/login/?mtn") }.apply {
             textSize = 19f
             contentDescription = "Add new tab"
@@ -1080,6 +1093,140 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_EXPORT_SHEET = 7301
         private const val REQUEST_IMPORT_SHEET = 7302
+        private const val REQUEST_CLOUD_BACKUP_CREATE = 7310
+        private const val REQUEST_CLOUD_BACKUP_RESTORE = 7311
+        private const val CLOUD_BACKUP_URI_KEY = "cloud_backup_document_uri"
+        private const val CLOUD_BACKUP_FORMAT = 1
+    }
+
+    private fun showCloudBackupOptions() {
+        AlertDialog.Builder(this)
+            .setTitle("Google Drive Backup")
+            .setItems(arrayOf("Create / change backup file", "Restore from backup")) { _, which ->
+                if (which == 0) {
+                    val intent = android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                        type = "application/json"
+                        putExtra(android.content.Intent.EXTRA_TITLE, "GORU_WEB_Backup.json")
+                    }
+                    startActivityForResult(intent, REQUEST_CLOUD_BACKUP_CREATE)
+                } else {
+                    val intent = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                        type = "application/json"
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION or android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                    }
+                    startActivityForResult(intent, REQUEST_CLOUD_BACKUP_RESTORE)
+                }
+            }
+            .setNegativeButton("CANCEL", null)
+            .show()
+    }
+
+    private fun buildCloudBackupJson(): String {
+        val all = getSharedPreferences("browser", MODE_PRIVATE).all
+        val values = JSONObject()
+        all.forEach { (key, value) ->
+            if (key == CLOUD_BACKUP_URI_KEY) return@forEach
+            val item = JSONObject()
+            when (value) {
+                is String -> item.put("type", "string").put("value", value)
+                is Boolean -> item.put("type", "boolean").put("value", value)
+                is Int -> item.put("type", "int").put("value", value)
+                is Long -> item.put("type", "long").put("value", value)
+                is Float -> item.put("type", "float").put("value", value.toDouble())
+                is Set<*> -> {
+                    val array = JSONArray()
+                    value.filterIsInstance<String>().forEach { array.put(it) }
+                    item.put("type", "string_set").put("value", array)
+                }
+                else -> return@forEach
+            }
+            values.put(key, item)
+        }
+        return JSONObject()
+            .put("app", "GORU_WEB")
+            .put("format", CLOUD_BACKUP_FORMAT)
+            .put("createdAt", System.currentTimeMillis())
+            .put("preferences", values)
+            .toString(2)
+    }
+
+    private fun writeCloudBackup(uri: android.net.Uri, notify: Boolean) {
+        try {
+            contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use {
+                it.write(buildCloudBackupJson())
+            } ?: throw java.io.IOException("Google Drive did not open the backup file")
+            if (notify) Toast.makeText(this, "Backup saved to Google Drive", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            if (notify) Toast.makeText(this, "Backup failed: " + (e.message ?: "file error"), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun scheduleCloudBackup() {
+        cloudBackupHandler.removeCallbacks(cloudBackupRunnable)
+        cloudBackupHandler.postDelayed(cloudBackupRunnable, 1800L)
+    }
+
+    private fun scheduleCloudBackupWrite() {
+        val uriText = getSharedPreferences("browser", MODE_PRIVATE)
+            .getString(CLOUD_BACKUP_URI_KEY, null) ?: return
+        val uri = try { android.net.Uri.parse(uriText) } catch (_: Exception) { return }
+        cloudBackupExecutor.execute {
+            try {
+                contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use {
+                    it.write(buildCloudBackupJson())
+                } ?: throw java.io.IOException("Backup file is unavailable")
+            } catch (_: Exception) {
+                // Keep local data safe; the next app-data change will retry the Drive backup.
+            }
+        }
+    }
+
+    private fun restoreCloudBackup(uri: android.net.Uri) {
+        try {
+            val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                ?: throw java.io.IOException("Unable to read selected backup")
+            val root = JSONObject(raw)
+            require(root.optString("app") == "GORU_WEB") { "This is not a GORU WEB backup" }
+            require(root.optInt("format") == CLOUD_BACKUP_FORMAT) { "Unsupported backup version" }
+            val values = root.getJSONObject("preferences")
+            restoringCloudBackup = true
+            try {
+                val prefs = getSharedPreferences("browser", MODE_PRIVATE)
+                val editor = prefs.edit().clear()
+                val keys = values.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    if (key == CLOUD_BACKUP_URI_KEY) continue
+                    val item = values.getJSONObject(key)
+                    when (item.optString("type")) {
+                        "string" -> editor.putString(key, item.optString("value"))
+                        "boolean" -> editor.putBoolean(key, item.optBoolean("value"))
+                        "int" -> editor.putInt(key, item.optInt("value"))
+                        "long" -> editor.putLong(key, item.optLong("value"))
+                        "float" -> editor.putFloat(key, item.optDouble("value").toFloat())
+                        "string_set" -> {
+                            val array = item.optJSONArray("value") ?: JSONArray()
+                            val set = mutableSetOf<String>()
+                            for (i in 0 until array.length()) set.add(array.optString(i))
+                            editor.putStringSet(key, set)
+                        }
+                    }
+                }
+                prefs.getString(CLOUD_BACKUP_URI_KEY, null)?.let {
+                    editor.putString(CLOUD_BACKUP_URI_KEY, it)
+                }
+                editor.apply()
+            } finally {
+                restoringCloudBackup = false
+            }
+            Toast.makeText(this, "Backup restored. GORU WEB will reload.", Toast.LENGTH_LONG).show()
+            window.decorView.postDelayed({ recreate() }, 900L)
+        } catch (e: Exception) {
+            restoringCloudBackup = false
+            Toast.makeText(this, "Restore failed: " + (e.message ?: "invalid backup"), Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun spreadsheetCsv(data: JSONArray, columns: Int): String {
@@ -1134,6 +1281,30 @@ class MainActivity : Activity() {
         if (resultCode != RESULT_OK) return
         val uri = dataIntent?.data ?: return
         when (requestCode) {
+            REQUEST_CLOUD_BACKUP_CREATE -> {
+                try {
+                    val flags = dataIntent?.flags ?: 0
+                    contentResolver.takePersistableUriPermission(uri,
+                        flags and (android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+                    getSharedPreferences("browser", MODE_PRIVATE).edit()
+                        .putString(CLOUD_BACKUP_URI_KEY, uri.toString()).apply()
+                    writeCloudBackup(uri, true)
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Drive backup setup failed: " + (e.message ?: "permission error"), Toast.LENGTH_LONG).show()
+                }
+            }
+            REQUEST_CLOUD_BACKUP_RESTORE -> {
+                try {
+                    val flags = dataIntent?.flags ?: 0
+                    contentResolver.takePersistableUriPermission(uri,
+                        flags and (android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION))
+                    getSharedPreferences("browser", MODE_PRIVATE).edit()
+                        .putString(CLOUD_BACKUP_URI_KEY, uri.toString()).apply()
+                    restoreCloudBackup(uri)
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Restore setup failed: " + (e.message ?: "permission error"), Toast.LENGTH_LONG).show()
+                }
+            }
             REQUEST_EXPORT_SHEET -> {
                 try {
                     val rows = spreadsheetData()
