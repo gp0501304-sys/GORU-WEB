@@ -113,6 +113,8 @@ class MainActivity : Activity() {
     private var liveChatMessages: LinearLayout? = null
     private var liveChatScroll: ScrollView? = null
     private var liveChatOpen = false
+    private var notificationChatListener: ChildEventListener? = null
+    private var notificationInitialized = false
     private var connectedListener: ValueEventListener? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -2147,6 +2149,18 @@ private fun openAccessibilitySettings() {
     private fun initializeLiveCommunity() {
         val local = getSharedPreferences("browser", MODE_PRIVATE)
         liveName = local.getString("community_display_name", "") ?: ""
+        val existingUser = firebaseAuth.currentUser
+        if (existingUser != null) {
+            liveUid = existingUser.uid
+            if (liveName.isBlank()) promptForCommunityName() else {
+                publishCommunityName()
+                attachCommunityListeners()
+                attachChatNotifications()
+                setPresenceOnline()
+            }
+            listenForConnection()
+            return
+        }
         firebaseAuth.signInAnonymously()
             .addOnSuccessListener { result ->
                 liveUid = result.user?.uid
@@ -2155,7 +2169,8 @@ private fun openAccessibilitySettings() {
                 else {
                     publishCommunityName()
                     attachCommunityListeners()
-                    if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) setPresenceOnline()
+                    attachChatNotifications()
+                    setPresenceOnline()
                 }
                 listenForConnection()
             }
@@ -2191,6 +2206,7 @@ private fun openAccessibilitySettings() {
                 dialog.dismiss()
                 publishCommunityName()
                 attachCommunityListeners()
+                attachChatNotifications()
                 setPresenceOnline()
             }
         }
@@ -2252,6 +2268,24 @@ private fun openAccessibilitySettings() {
         }
     }
 
+    private fun attachChatNotifications() {
+        if (notificationChatListener != null) return
+        val query = liveDatabase.getReference("chat").limitToLast(1)
+        notificationChatListener = object : ChildEventListener {
+            override fun onChildAdded(snapshot: DataSnapshot, previousChildName: String?) {
+                if (!notificationInitialized) { notificationInitialized = true; return }
+                if (snapshot.child("senderUid").getValue(String::class.java) == liveUid) return
+                val sender = snapshot.child("senderName").getValue(String::class.java) ?: "User"
+                val message = snapshot.child("text").getValue(String::class.java) ?: return
+                showIncomingChatPopup(sender, message)
+            }
+            override fun onChildChanged(snapshot: DataSnapshot, previousChildName: String?) {}
+            override fun onChildRemoved(snapshot: DataSnapshot) {}
+            override fun onChildMoved(snapshot: DataSnapshot, previousChildName: String?) {}
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        query.addChildEventListener(notificationChatListener!!)
+    }
     private fun showLiveUsers() {
         if (liveUid == null) {
             Toast.makeText(this, "Connecting to Live Users…", Toast.LENGTH_SHORT).show()
