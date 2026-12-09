@@ -777,7 +777,9 @@ class MainActivity : Activity() {
             saveScripts(t.id, scripts)
         }
 
+        var scriptDialog: AlertDialog? = null
         fun runOneScript(row: ScriptEditorRow) {
+            // Script-name taps do nothing unless the dedicated click-to-run switch is ON.
             if (!clickRun.isChecked) return
             if (!master.isChecked) {
                 Toast.makeText(this, "Turn on Allow custom JavaScript first", Toast.LENGTH_SHORT).show()
@@ -791,9 +793,17 @@ class MainActivity : Activity() {
                 Toast.makeText(this, "This script is empty", Toast.LENGTH_SHORT).show()
                 return
             }
+            t.jsEnabled = master.isChecked
+            t.jsAutoRun = auto.isChecked
+            prefs.edit()
+                .putBoolean("js_click_run_" + t.id, clickRun.isChecked)
+                .putBoolean("js_" + t.id, t.jsEnabled)
+                .putBoolean("js_auto_" + t.id, t.jsAutoRun)
+                .apply()
             persistRows()
             t.web?.evaluateJavascript(row.code, null)
             Toast.makeText(this, "Running: " + row.name.text, Toast.LENGTH_SHORT).show()
+            scriptDialog?.dismiss()
         }
 
         fun editScript(row: ScriptEditorRow) {
@@ -899,6 +909,10 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(5) })
 
         val dialog = AlertDialog.Builder(this).setTitle("TAB " + (tabs.indexOf(t) + 1) + " • JavaScript").setView(outer).setNegativeButton("CLOSE", null).setNeutralButton("SAVE", null).setPositiveButton("RUN ENABLED", null).create()
+        scriptDialog = dialog
+        clickRun.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("js_click_run_" + t.id, checked).apply()
+        }
         fun persist() {
             t.jsEnabled = master.isChecked
             t.jsAutoRun = auto.isChecked
@@ -1828,20 +1842,3 @@ private fun openAccessibilitySettings() {
     }
 
     @Suppress("DEPRECATION")
-    override fun onBackPressed() {
-        val w = currentWeb()
-        if (w?.canGoBack() == true) w.goBack()
-        else super.onBackPressed()
-    }
-
-    override fun onPause() {
-        saveTabs()
-        super.onPause()
-    }
-
-    override fun onDestroy() {
-        // Do not pauseTimers() on tab switches; Android may still throttle background pages.
-        tabs.forEach { it.web?.destroy() }
-        super.onDestroy()
-    }
-}
