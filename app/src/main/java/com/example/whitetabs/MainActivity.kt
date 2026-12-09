@@ -165,6 +165,12 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(247, 248, 252))
         }
 
+        val addressRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(8))
+            setBackgroundColor(Color.WHITE)
+        }
         address = EditText(this).apply {
             textSize = 14f
             isSingleLine = true
@@ -175,12 +181,42 @@ class MainActivity : Activity() {
             setPadding(dp(13).toInt(), 0, dp(10).toInt(), 0)
             background = rounded(pale, 14)
             setOnEditorActionListener { _, action, event ->
-                if (action == EditorInfo.IME_ACTION_GO || event?.keyCode == KeyEvent.KEYCODE_ENTER) {
-                    navigate()
-                    true
-                } else false
+                if (action == EditorInfo.IME_ACTION_GO || event?.keyCode == KeyEvent.KEYCODE_ENTER) { navigate(); true } else false
             }
         }
+        // Compact navigation toolbar shares this row with a short address field.
+        // The address field occupies approximately one quarter of the screen width.
+        addressRow.addView(address, LinearLayout.LayoutParams(
+            (resources.displayMetrics.widthPixels / 4 - dp(8)).coerceAtLeast(dp(72)),
+            dp(42).toInt()
+        ))
+        addressRow.addView(button("GO", true) { navigate() },
+            LinearLayout.LayoutParams(dp(34).toInt(), dp(40).toInt()).apply { leftMargin = dp(4).toInt() })
+
+        fun tool(text: String, width: Int, primary: Boolean = false, action: () -> Unit) {
+            val b = button(text, primary, action).apply {
+                textSize = if (text.length > 3) 9f else 12f
+                contentDescription = when (text) {
+                    "‹" -> "Back"
+                    "›" -> "Forward"
+                    "↻" -> "Refresh"
+                    "JS" -> "JavaScript editor"
+                    "CLR" -> "Clear current tab data"
+                    "ALL" -> "Clear all tabs data"
+                    else -> text
+                }
+            }
+            addressRow.addView(b, LinearLayout.LayoutParams(dp(width).toInt(), dp(40).toInt()).apply {
+                leftMargin = dp(3).toInt()
+            })
+        }
+        tool("‹", 29) { currentWeb()?.let { if (it.canGoBack()) it.goBack() } }
+        tool("›", 29) { currentWeb()?.let { if (it.canGoForward()) it.goForward() } }
+        tool("↻", 30) { currentWeb()?.reload() }
+        tool("AUTO+", 38, true) { showFloatingAutoClicker() }
+        tool("CLR", 36) { clearTab(activeId) }
+        tool("ALL", 42, true) { confirmClearAll() }
+        root.addView(addressRow)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = 0
@@ -304,130 +340,7 @@ class MainActivity : Activity() {
             rightMargin = dp(16)
             bottomMargin = dp(274)
         })
-        val functionsButton = button("FUNCTIONS", true) { showFunctions() }.apply {
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            contentDescription = "Open browser functions: address, navigation, and cookies"
-        }
-        root.addView(functionsButton, LinearLayout.LayoutParams(-1, dp(50).toInt()).apply {
-            leftMargin = dp(10).toInt()
-            rightMargin = dp(10).toInt()
-            topMargin = dp(5).toInt()
-            bottomMargin = dp(5).toInt()
-        })
         setContentView(root)
-    }
-
-    private fun showFunctions() {
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(8))
-        }
-        val addressRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        addressRow.addView(address, LinearLayout.LayoutParams(0, dp(48).toInt(), 1f))
-        addressRow.addView(button("GO", true) {
-            navigate()
-        }, LinearLayout.LayoutParams(dp(68).toInt(), dp(48).toInt()).apply {
-            leftMargin = dp(8).toInt()
-        })
-        content.addView(label("Search or enter a website address", 12, muted, true))
-        content.addView(addressRow, LinearLayout.LayoutParams(-1, dp(50).toInt()).apply {
-            topMargin = dp(5).toInt()
-            bottomMargin = dp(10).toInt()
-        })
-
-        fun actionRow(vararg actions: Pair<String, () -> Unit>) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER
-            }
-            actions.forEachIndexed { index, item ->
-                row.addView(button(item.first, index == 0) { item.second.invoke() },
-                    LinearLayout.LayoutParams(0, dp(44).toInt(), 1f).apply {
-                        if (index > 0) leftMargin = dp(6).toInt()
-                    })
-            }
-            content.addView(row, LinearLayout.LayoutParams(-1, dp(48).toInt()).apply {
-                bottomMargin = dp(5).toInt()
-            })
-        }
-        actionRow("BACK" to {
-            currentWeb()?.let { if (it.canGoBack()) it.goBack() }
-        }, "FORWARD" to {
-            currentWeb()?.let { if (it.canGoForward()) it.goForward() }
-        }, "REFRESH" to {
-            currentWeb()?.reload()
-        })
-        actionRow("AUTO+" to {
-            showFloatingAutoClicker()
-        }, "CLEAR TAB" to {
-            clearTab(activeId)
-        }, "CLEAR ALL" to {
-            confirmClearAll()
-        })
-        content.addView(button("VIEW COOKIE", true) {
-            showPageCookies()
-        }, LinearLayout.LayoutParams(-1, dp(46).toInt()).apply {
-            topMargin = dp(4).toInt()
-        })
-
-        val scroll = ScrollView(this).apply { addView(content) }
-        AlertDialog.Builder(this)
-            .setTitle("Functions")
-            .setView(scroll)
-            .setNegativeButton("CLOSE", null)
-            .show()
-    }
-
-    private fun showPageCookies() {
-        val web = currentWeb()
-        val pageUrl = web?.url
-        if (web == null || pageUrl.isNullOrBlank()) {
-            Toast.makeText(this, "No webpage is currently open.", Toast.LENGTH_SHORT).show()
-            return
-        }
-        val cookieText = try {
-            WebViewCompat.getProfile(web).cookieManager.getCookie(pageUrl).orEmpty()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Unable to read cookies for this tab.", Toast.LENGTH_LONG).show()
-            return
-        }
-        val displayText = if (cookieText.isBlank()) "No cookies are available for this webpage." else cookieText
-        val cookieView = TextView(this).apply {
-            text = displayText
-            textSize = 13f
-            setTextColor(ink)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            setTextIsSelectable(true)
-            background = rounded(pale, 12)
-        }
-        val scroll = ScrollView(this).apply {
-            addView(cookieView)
-            setPadding(dp(16), dp(8), dp(16), dp(8))
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Webpage Cookies")
-            .setMessage(hostName(pageUrl) + "\nCookies may contain login/session tokens. Keep them private.")
-            .setView(scroll)
-            .setNegativeButton("CLOSE", null)
-            .setPositiveButton("COPY", null)
-            .create()
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                if (cookieText.isBlank()) {
-                    Toast.makeText(this, "There are no cookies to copy.", Toast.LENGTH_SHORT).show()
-                } else {
-                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Webpage cookies", cookieText))
-                    Toast.makeText(this, "Cookies copied. Keep them private.", Toast.LENGTH_LONG).show()
-                    dialog.dismiss()
-                }
-            }
-        }
-        dialog.show()
     }
 
     private fun showContactLinks() {

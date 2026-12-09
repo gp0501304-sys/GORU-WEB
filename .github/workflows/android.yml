@@ -1,5 +1,4 @@
 name: Build Android APK
-# Build the test APK whenever test-branch UI changes are committed.
 
 on:
   push:
