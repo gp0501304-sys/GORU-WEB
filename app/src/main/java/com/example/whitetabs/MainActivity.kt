@@ -285,6 +285,10 @@ class MainActivity : Activity() {
             textSize = 10f
             contentDescription = "Live users and public chat"
         }, LinearLayout.LayoutParams(dp(48).toInt(), dp(34).toInt()).apply { rightMargin = dp(4) })
+        tabHeading.addView(button("ADMIN", false) { showAdminPasswordPrompt() }.apply {
+            textSize = 9f
+            contentDescription = "Open password-protected Admin Panel"
+        }, LinearLayout.LayoutParams(dp(48).toInt(), dp(34).toInt()).apply { rightMargin = dp(4) })
         tabHeading.addView(button("☁", false) { showCloudBackupOptions() }.apply {
             textSize = 18f
             contentDescription = "Google Drive backup and restore"
@@ -2354,6 +2358,142 @@ private fun openAccessibilitySettings() {
             }
     }
 
+
+    // Shared-password Admin Panel. This is a client-side convenience gate only.
+    private fun showAdminPasswordPrompt() {
+        val passwordField = EditText(this).apply {
+            hint = "Admin password"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("GORU WEB Admin")
+            .setMessage("Enter the shared admin password.")
+            .setView(passwordField)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("UNLOCK", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (passwordField.text.toString() == "GORUWEB0501") {
+                    dialog.dismiss()
+                    showAdminPanel()
+                } else {
+                    passwordField.error = "Incorrect password"
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun showAdminPanel() {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        val status = label("Loading users and messages…", 12, muted)
+        content.addView(status)
+        val usersHeading = label("CHAT USERS", 14, ink, true)
+        content.addView(usersHeading)
+        val usersBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(usersBox)
+        content.addView(label("CHAT MESSAGES", 14, ink, true).apply {
+            setPadding(0, dp(12), 0, dp(4))
+        })
+        val messagesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(messagesBox)
+        val scroll = ScrollView(this).apply { addView(content) }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("GORU WEB Admin Panel")
+            .setView(scroll)
+            .setPositiveButton("CLOSE", null)
+            .setNeutralButton("REFRESH", null)
+            .create()
+        fun loadAdminData() {
+            status.text = "Refreshing…"
+            usersBox.removeAllViews()
+            messagesBox.removeAllViews()
+            liveDatabase.getReference("users").get().addOnSuccessListener { users ->
+                if (!dialog.isShowing) return@addOnSuccessListener
+                usersBox.removeAllViews()
+                if (!users.hasChildren()) usersBox.addView(label("No chat users found.", 12, muted))
+                users.children.forEach { user ->
+                    val uid = user.key ?: return@forEach
+                    val name = user.child("displayName").getValue(String::class.java) ?: "Unknown"
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(6), dp(7), dp(6), dp(7))
+                    }
+                    row.addView(label("$name  ·  $uid", 12, ink, true))
+                    val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    val banRef = liveDatabase.getReference("bannedUsers").child(uid)
+                    banRef.get().addOnSuccessListener { banned ->
+                        if (!dialog.isShowing) return@addOnSuccessListener
+                        val isBanned = banned.getValue(Boolean::class.java) == true
+                        actions.addView(button(if (isBanned) "UNBAN" else "BAN", !isBanned) {
+                            if (isBanned) banRef.removeValue()
+                            else banRef.setValue(true)
+                            Toast.makeText(this, if (isBanned) "User unbanned" else "User banned from chat", Toast.LENGTH_SHORT).show()
+                            loadAdminData()
+                        }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { rightMargin = dp(5) })
+                        actions.addView(button("REMOVE USER", false) {
+                            AlertDialog.Builder(this@MainActivity)
+                                .setMessage("Remove $name from the Live Users list and block chat messages from this account?")
+                                .setNegativeButton("CANCEL", null)
+                                .setPositiveButton("REMOVE") { _, _ ->
+                                    banRef.setValue(true)
+                                    liveDatabase.getReference("users").child(uid).removeValue()
+                                    Toast.makeText(this@MainActivity, "User removed and blocked from chat", Toast.LENGTH_SHORT).show()
+                                    loadAdminData()
+                                }.show()
+                        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+                    }
+                    row.addView(actions)
+                    usersBox.addView(row)
+                    usersBox.addView(View(this).apply { setBackgroundColor(Color.LTGRAY) }, LinearLayout.LayoutParams(-1, dp(1)))
+                }
+                status.text = "Admin controls loaded. Destructive actions are enabled."
+            }.addOnFailureListener {
+                status.text = "Could not load users. Check Firebase database rules."
+            }
+            liveDatabase.getReference("chat").orderByChild("createdAt").limitToLast(100).get()
+                .addOnSuccessListener { messages ->
+                    if (!dialog.isShowing) return@addOnSuccessListener
+                    messagesBox.removeAllViews()
+                    if (!messages.hasChildren()) messagesBox.addView(label("No messages found.", 12, muted))
+                    messages.children.toList().asReversed().forEach { message ->
+                        val messageId = message.key ?: return@forEach
+                        val sender = message.child("senderName").getValue(String::class.java) ?: "User"
+                        val body = message.child("text").getValue(String::class.java) ?: ""
+                        val row = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(dp(4), dp(6), dp(4), dp(6))
+                        }
+                        row.addView(label("$sender: $body", 12, ink), LinearLayout.LayoutParams(0, -2, 1f))
+                        row.addView(button("DELETE", false) {
+                            AlertDialog.Builder(this@MainActivity)
+                                .setMessage("Permanently delete this chat message?")
+                                .setNegativeButton("CANCEL", null)
+                                .setPositiveButton("DELETE") { _, _ ->
+                                    liveDatabase.getReference("chat").child(messageId).removeValue()
+                                        .addOnSuccessListener { Toast.makeText(this@MainActivity, "Message deleted", Toast.LENGTH_SHORT).show(); loadAdminData() }
+                                        .addOnFailureListener { Toast.makeText(this@MainActivity, "Delete failed. Check database rules.", Toast.LENGTH_LONG).show() }
+                                }.show()
+                        }, LinearLayout.LayoutParams(dp(76), dp(36)))
+                        messagesBox.addView(row)
+                    }
+                }.addOnFailureListener {
+                    messagesBox.addView(label("Could not load chat messages. Check database rules.", 12, muted))
+                }
+        }
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { loadAdminData() }
+            loadAdminData()
+        }
+        dialog.show()
+    }
+
     private fun showPublicChat() {
         liveChatDialog?.dismiss()
         liveChatOpen = true
@@ -2386,16 +2526,25 @@ private fun openAccessibilitySettings() {
                 } else {
                     val uid = liveUid
                     if (uid != null) {
-                        liveDatabase.getReference("chat").push().setValue(
-                            mapOf(
-                                "senderUid" to uid,
-                                "senderName" to liveName,
-                                "text" to text,
-                                "createdAt" to ServerValue.TIMESTAMP
-                            )
-                        ).addOnFailureListener {
-                            Toast.makeText(this, "Message not sent. Check database rules.", Toast.LENGTH_LONG).show()
-                        }
+                        liveDatabase.getReference("bannedUsers").child(uid).get()
+                            .addOnSuccessListener { banSnapshot ->
+                                if (banSnapshot.getValue(Boolean::class.java) == true) {
+                                    Toast.makeText(this, "You are blocked from sending chat messages.", Toast.LENGTH_LONG).show()
+                                } else {
+                                    liveDatabase.getReference("chat").push().setValue(
+                                        mapOf(
+                                            "senderUid" to uid,
+                                            "senderName" to liveName,
+                                            "text" to text,
+                                            "createdAt" to ServerValue.TIMESTAMP
+                                        )
+                                    ).addOnFailureListener {
+                                        Toast.makeText(this, "Message not sent. Check database rules.", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }.addOnFailureListener {
+                                Toast.makeText(this, "Could not verify chat access.", Toast.LENGTH_LONG).show()
+                            }
                         input.setText("")
                     }
                 }
