@@ -43,6 +43,14 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ExecutorService
 import org.json.JSONArray
 import org.json.JSONObject
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.database.ChildEventListener
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.Query
+import com.google.firebase.database.ServerValue
+import com.google.firebase.database.ValueEventListener
 
 class MainActivity : Activity() {
     private data class TaskAction(val kind: String, val selector: String, val value: String = "", var delayMs: Long = 1000L)
@@ -92,6 +100,20 @@ class MainActivity : Activity() {
     private val muted = Color.rgb(116, 126, 148)
     private val pale = Color.rgb(243, 245, 251)
     private val dp: Float get() = resources.displayMetrics.density
+
+    private val presenceHandler = Handler(Looper.getMainLooper())
+    private val firebaseAuth by lazy { FirebaseAuth.getInstance() }
+    private val liveDatabase by lazy { FirebaseDatabase.getInstance("https://goru-web-default-rtdb.firebaseio.com/") }
+    private var liveUid: String? = null
+    private var liveName: String = ""
+    private var liveUsersListener: ValueEventListener? = null
+    private var liveChatListener: ChildEventListener? = null
+    private var liveChatQuery: Query? = null
+    private var liveChatDialog: AlertDialog? = null
+    private var liveChatMessages: LinearLayout? = null
+    private var liveChatScroll: ScrollView? = null
+    private var liveChatOpen = false
+    private var connectedListener: ValueEventListener? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -154,6 +176,7 @@ class MainActivity : Activity() {
         saveTabs()
         getSharedPreferences("browser", MODE_PRIVATE)
             .registerOnSharedPreferenceChangeListener(cloudBackupListener)
+        initializeLiveCommunity()
     }
 
 
@@ -256,6 +279,10 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(57).toInt(), dp(34).toInt()).apply { rightMargin = dp(6) })
         countLabel = label("10 / 40 TABS", 10, muted, true)
         tabHeading.addView(countLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
+        tabHeading.addView(button("LIVE", true) { showLiveUsers() }.apply {
+            textSize = 10f
+            contentDescription = "Live users and public chat"
+        }, LinearLayout.LayoutParams(dp(48).toInt(), dp(34).toInt()).apply { rightMargin = dp(4) })
         tabHeading.addView(button("☁", false) { showCloudBackupOptions() }.apply {
             textSize = 18f
             contentDescription = "Google Drive backup and restore"
@@ -2115,11 +2142,303 @@ private fun openAccessibilitySettings() {
         p.apply()
     }
 
+
+    // Public community presence and chat. Each installation receives an anonymous Firebase UID.
+    private fun initializeLiveCommunity() {
+        val local = getSharedPreferences("browser", MODE_PRIVATE)
+        liveName = local.getString("community_display_name", "") ?: ""
+        firebaseAuth.signInAnonymously()
+            .addOnSuccessListener { result ->
+                liveUid = result.user?.uid
+                if (liveUid.isNullOrBlank()) return@addOnSuccessListener
+                if (liveName.isBlank()) promptForCommunityName()
+                else {
+                    publishCommunityName()
+                    attachCommunityListeners()
+                    if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) setPresenceOnline()
+                }
+                listenForConnection()
+            }
+            .addOnFailureListener {
+                Toast.makeText(this, "Live Users unavailable. Check your internet and Firebase setup.", Toast.LENGTH_LONG).show()
+            }
+    }
+
+    private fun promptForCommunityName() {
+        val field = EditText(this).apply {
+            hint = "Your display name"
+            setSingleLine(true)
+            setText(liveName)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Welcome to GORU WEB")
+            .setMessage("Choose a name visible to everyone in Live Users and Live Chat.")
+            .setView(field)
+            .setCancelable(false)
+            .setPositiveButton("CONTINUE", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val chosen = field.text.toString().trim()
+                if (chosen.length !in 2..24) {
+                    field.error = "Enter 2 to 24 characters"
+                    return@setOnClickListener
+                }
+                liveName = chosen
+                getSharedPreferences("browser", MODE_PRIVATE).edit()
+                    .putString("community_display_name", chosen).apply()
+                dialog.dismiss()
+                publishCommunityName()
+                attachCommunityListeners()
+                setPresenceOnline()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun publishCommunityName() {
+        val uid = liveUid ?: return
+        liveDatabase.getReference("users").child(uid).child("displayName").setValue(liveName)
+    }
+
+    private fun listenForConnection() {
+        val ref = liveDatabase.getReference(".info/connected")
+        connectedListener?.let { ref.removeEventListener(it) }
+        connectedListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                if (snapshot.getValue(Boolean::class.java) == true && liveUid != null && liveName.isNotBlank()) {
+                    val userRef = liveDatabase.getReference("users").child(liveUid!!)
+                    userRef.onDisconnect().updateChildren(
+                        mapOf("online" to false, "lastOnline" to ServerValue.TIMESTAMP)
+                    )
+                    setPresenceOnline()
+                }
+            }
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        ref.addValueEventListener(connectedListener!!)
+    }
+
+    private fun setPresenceOnline() {
+        val uid = liveUid ?: return
+        if (liveName.isBlank()) return
+        val userRef = liveDatabase.getReference("users").child(uid)
+        userRef.updateChildren(
+            mapOf(
+                "displayName" to liveName,
+                "online" to true,
+                "onlineSince" to ServerValue.TIMESTAMP
+            )
+        )
+    }
+
+    private fun setPresenceOffline() {
+        val uid = liveUid ?: return
+        liveDatabase.getReference("users").child(uid).updateChildren(
+            mapOf("online" to false, "lastOnline" to ServerValue.TIMESTAMP)
+        )
+    }
+
+    private fun attachCommunityListeners() {
+        if (liveUsersListener == null) {
+            liveUsersListener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    if (liveChatDialog?.isShowing == true) refreshLiveUsersDialog()
+                }
+                override fun onCancelled(error: DatabaseError) {}
+            }
+            liveDatabase.getReference("users").addValueEventListener(liveUsersListener!!)
+        }
+    }
+
+    private fun showLiveUsers() {
+        if (liveUid == null) {
+            Toast.makeText(this, "Connecting to Live Users…", Toast.LENGTH_SHORT).show()
+            initializeLiveCommunity()
+            return
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(list)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Live Users")
+            .setView(ScrollView(this).apply { addView(content) })
+            .setNeutralButton("OPEN CHAT", null)
+            .setPositiveButton("CLOSE", null)
+            .create()
+        liveChatMessages = list
+        liveChatDialog = dialog
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { showPublicChat() }
+            refreshLiveUsersDialog()
+        }
+        dialog.show()
+        refreshLiveUsersDialog()
+    }
+
+    private fun refreshLiveUsersDialog() {
+        val list = liveChatMessages ?: return
+        if (liveChatDialog?.isShowing != true) return
+        liveDatabase.getReference("users").get()
+            .addOnSuccessListener { snapshot ->
+                if (liveChatDialog?.isShowing != true) return@addOnSuccessListener
+                list.removeAllViews()
+                val users = snapshot.children.mapNotNull { child ->
+                    val name = child.child("displayName").getValue(String::class.java) ?: return@mapNotNull null
+                    val online = child.child("online").getValue(Boolean::class.java) ?: false
+                    val since = child.child("onlineSince").getValue(Long::class.java) ?: 0L
+                    val last = child.child("lastOnline").getValue(Long::class.java) ?: 0L
+                    Triple(name, online, if (online) since else last)
+                }.sortedWith(compareByDescending<Triple<String, Boolean, Long>> { it.second }.thenBy { it.first.lowercase() })
+                if (users.isEmpty()) list.addView(label("No users yet.", 14, muted))
+                users.forEach { (name, online, stamp) ->
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(8), dp(8), dp(8), dp(8))
+                    }
+                    val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                    top.addView(label(name, 15, ink, true), LinearLayout.LayoutParams(0, -2, 1f))
+                    top.addView(label(if (online) "● ONLINE" else "● OFFLINE", 11, if (online) Color.rgb(28, 150, 85) else muted, true))
+                    row.addView(top)
+                    val timeText = if (online) "Online since" else "Last online"
+                    val time = if (stamp > 0) java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(java.util.Date(stamp)) else "just now"
+                    row.addView(label("$timeText: $time", 11, muted))
+                    list.addView(row)
+                    list.addView(View(this).apply { setBackgroundColor(Color.rgb(232, 235, 243)) }, LinearLayout.LayoutParams(-1, dp(1)))
+                }
+            }
+            .addOnFailureListener {
+                Toast.makeText(this, "Could not load users. Check database rules.", Toast.LENGTH_LONG).show()
+            }
+    }
+
+    private fun showPublicChat() {
+        liveChatDialog?.dismiss()
+        liveChatOpen = true
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+        }
+        val messages = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply {
+            addView(messages)
+            isFillViewport = true
+        }
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val input = EditText(this).apply {
+            hint = "Write a message…"
+            maxLines = 3
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = rounded(pale, 12)
+        }
+        composer.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+        composer.addView(button("SEND", true) {
+            val text = input.text.toString().trim()
+            if (text.isNotEmpty()) {
+                if (text.length > 500) {
+                    Toast.makeText(this, "Message limit is 500 characters.", Toast.LENGTH_SHORT).show()
+                } else {
+                    val uid = liveUid
+                    if (uid != null) {
+                        liveDatabase.getReference("chat").push().setValue(
+                            mapOf(
+                                "senderUid" to uid,
+                                "senderName" to liveName,
+                                "text" to text,
+                                "createdAt" to ServerValue.TIMESTAMP
+                            )
+                        ).addOnFailureListener {
+                            Toast.makeText(this, "Message not sent. Check database rules.", Toast.LENGTH_LONG).show()
+                        }
+                        input.setText("")
+                    }
+                }
+            }
+        }, LinearLayout.LayoutParams(dp(68), dp(44)).apply { leftMargin = dp(6) })
+        root.addView(composer)
+        liveChatMessages = messages
+        liveChatScroll = scroll
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("GORU Live Chat")
+            .setView(root)
+            .setPositiveButton("CLOSE", null)
+            .create()
+        liveChatDialog = dialog
+        dialog.setOnDismissListener {
+            liveChatOpen = false
+            liveChatListener?.let { listener -> liveChatQuery?.removeEventListener(listener) }
+            liveChatListener = null
+            liveChatQuery = null
+        }
+        dialog.show()
+        val query = liveDatabase.getReference("chat").orderByChild("createdAt").limitToLast(80)
+        liveChatQuery = query
+        liveChatListener = object : ChildEventListener {
+            override fun onChildAdded(snapshot: DataSnapshot, previousChildName: String?) {
+                val sender = snapshot.child("senderName").getValue(String::class.java) ?: "User"
+                val text = snapshot.child("text").getValue(String::class.java) ?: return
+                val stamp = snapshot.child("createdAt").getValue(Long::class.java) ?: 0L
+                val time = if (stamp > 0) java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(stamp)) else ""
+                val bubble = TextView(this@MainActivity).apply {
+                    this.text = "$sender  ·  $time\n$text"
+                    textSize = 14f
+                    setTextColor(ink)
+                    setPadding(dp(10), dp(8), dp(10), dp(8))
+                    background = rounded(if (snapshot.child("senderUid").getValue(String::class.java) == liveUid) Color.rgb(232, 229, 255) else pale, 12)
+                }
+                messages.addView(bubble, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+                scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+            }
+            override fun onChildChanged(snapshot: DataSnapshot, previousChildName: String?) {}
+            override fun onChildRemoved(snapshot: DataSnapshot) {}
+            override fun onChildMoved(snapshot: DataSnapshot, previousChildName: String?) {}
+            override fun onCancelled(error: DatabaseError) {
+                Toast.makeText(this@MainActivity, "Chat unavailable. Check database rules.", Toast.LENGTH_LONG).show()
+            }
+        }
+        query.addChildEventListener(liveChatListener!!)
+    }
+
+    private fun showIncomingChatPopup(sender: String, message: String) {
+        if (liveChatOpen || isFinishing) return
+        val popup = TextView(this).apply {
+            text = "$sender: $message"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = rounded(navy2, 16)
+            maxLines = 2
+        }
+        val toast = Toast(this)
+        toast.view = popup
+        toast.duration = Toast.LENGTH_LONG
+        toast.setGravity(Gravity.BOTTOM or Gravity.FILL_HORIZONTAL, 0, dp(64))
+        toast.show()
+    }
+
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
         val w = currentWeb()
         if (w?.canGoBack() == true) w.goBack()
         else super.onBackPressed()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (liveUid != null && liveName.isNotBlank()) setPresenceOnline()
+    }
+
+    override fun onStop() {
+        setPresenceOffline()
+        super.onStop()
     }
 
     override fun onPause() {
