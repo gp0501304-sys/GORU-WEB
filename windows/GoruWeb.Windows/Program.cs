@@ -41,6 +41,8 @@ internal sealed class BrowserForm : Form
         AddButton(toolbar, "→", (_, _) => CurrentBrowser()?.GoForward());
         AddButton(toolbar, "⟳", (_, _) => CurrentBrowser()?.Reload());
         AddButton(toolbar, "+ New tab", (_, _) => _ = AddTabAsync());
+        AddButton(toolbar, "Clear Tab Data", async (_, _) => await ClearCurrentTabDataAsync());
+        AddButton(toolbar, "Clear All Tab Data", async (_, _) => await ClearAllTabDataAsync());
         AddButton(toolbar, "Go", (_, _) => NavigateAddress());
         address.Width = 600;
         address.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { NavigateAddress(); e.SuppressKeyPress = true; } };
@@ -79,6 +81,12 @@ internal sealed class BrowserForm : Form
         var slot = nextProfile++;
         var page = new TabPage("New tab") { BackColor = Color.White, Tag = slot };
         var view = new WebView2 { Dock = DockStyle.Fill };
+        var tabMenu = new ContextMenuStrip();
+        var clearThisTab = new ToolStripMenuItem("Clear This Tab Data");
+        clearThisTab.Click += async (_, _) => await ClearTabDataAsync(page, view);
+        tabMenu.Items.Add(clearThisTab);
+        page.ContextMenuStrip = tabMenu;
+        view.ContextMenuStrip = tabMenu;
         page.Controls.Add(view);
         tabs.TabPages.Add(page);
         tabs.SelectedTab = page;
@@ -109,6 +117,74 @@ internal sealed class BrowserForm : Form
         {
             status.Text = "Browser engine could not start";
             MessageBox.Show("Unable to initialize the Chromium browser component. Make sure Microsoft Edge WebView2 Runtime is installed.\n\n" + ex.Message,
+                "GORU WEB", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private async Task ClearCurrentTabDataAsync()
+    {
+        var page = tabs.SelectedTab;
+        var browser = CurrentBrowser();
+        if (page is null || browser is null) return;
+        await ClearTabDataAsync(page, browser);
+    }
+
+    private async Task ClearTabDataAsync(TabPage page, WebView2 browser)
+    {
+        if (browser.CoreWebView2 is null) return;
+        var confirm = MessageBox.Show(
+            $"Clear cookies, cache, and website storage for \"{page.Text}\"? Other tabs will not be affected.",
+            "Clear tab data", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+        if (confirm != DialogResult.Yes) return;
+
+        try
+        {
+            status.Text = $"Clearing data for {page.Text}…";
+            await browser.CoreWebView2.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.All);
+            browser.CoreWebView2.Reload();
+            status.Text = $"Data cleared for {page.Text}";
+        }
+        catch (Exception ex)
+        {
+            status.Text = "Could not clear tab data";
+            MessageBox.Show("Unable to clear this tab's browsing data.\\n\\n" + ex.Message,
+                "GORU WEB", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private async Task ClearAllTabDataAsync()
+    {
+        var openPages = tabs.TabPages.Cast<TabPage>()
+            .Select(page => (Page: page, Browser: page.Controls.OfType<WebView2>().FirstOrDefault()))
+            .Where(item => item.Browser?.CoreWebView2 is not null)
+            .ToList();
+        if (openPages.Count == 0) return;
+
+        var confirm = MessageBox.Show(
+            $"Clear cookies, cache, and website storage for all {openPages.Count} open tabs? This cannot be undone.",
+            "Clear all tab data", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+        if (confirm != DialogResult.Yes) return;
+
+        try
+        {
+            for (var i = 0; i < openPages.Count; i++)
+            {
+                status.Text = $"Clearing tab data… {i + 1}/{openPages.Count}";
+                await openPages[i].Browser!.CoreWebView2.Profile
+                    .ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.All);
+            }
+
+            foreach (var item in openPages)
+                item.Browser!.CoreWebView2.Reload();
+
+            status.Text = $"Data cleared for all {openPages.Count} open tabs";
+            MessageBox.Show($"Browsing data cleared for all {openPages.Count} open tabs.",
+                "GORU WEB", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            status.Text = "Could not clear all tab data";
+            MessageBox.Show("Unable to clear data for every tab.\\n\\n" + ex.Message,
                 "GORU WEB", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
