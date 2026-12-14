@@ -86,7 +86,6 @@ internal sealed class BrowserForm : Form
         clearThisTab.Click += async (_, _) => await ClearTabDataAsync(page, view);
         tabMenu.Items.Add(clearThisTab);
         page.ContextMenuStrip = tabMenu;
-        view.ContextMenuStrip = tabMenu;
         page.Controls.Add(view);
         tabs.TabPages.Add(page);
         tabs.SelectedTab = page;
@@ -140,7 +139,7 @@ internal sealed class BrowserForm : Form
         try
         {
             status.Text = $"Clearing data for {page.Text}…";
-            await browser.CoreWebView2.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.All);
+            await browser.CoreWebView2.Profile.ClearBrowsingDataAsync();
             browser.CoreWebView2.Reload();
             status.Text = $"Data cleared for {page.Text}";
         }
@@ -171,7 +170,7 @@ internal sealed class BrowserForm : Form
             {
                 status.Text = $"Clearing tab data… {i + 1}/{openPages.Count}";
                 await openPages[i].Browser!.CoreWebView2.Profile
-                    .ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.All);
+                    .ClearBrowsingDataAsync();
             }
 
             foreach (var item in openPages)
