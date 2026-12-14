@@ -1,0 +1,146 @@
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using System.Drawing;
+using System.Text;
+
+namespace GoruWeb.Windows;
+
+internal static class Program
+{
+    [STAThread]
+    private static void Main()
+    {
+        ApplicationConfiguration.Initialize();
+        Application.Run(new BrowserForm());
+    }
+}
+
+internal sealed class BrowserForm : Form
+{
+    private const int MaxTabs = 40;
+    private readonly TabControl tabs = new() { Dock = DockStyle.Fill, HotTrack = true };
+    private readonly TextBox address = new() { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 10) };
+    private readonly Label status = new() { Dock = DockStyle.Bottom, Height = 22, Text = "Ready", ForeColor = Color.DimGray };
+    private readonly string profileRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GORU WEB", "Profiles");
+    private int nextProfile = 1;
+
+    public BrowserForm()
+    {
+        Text = "GORU WEB";
+        MinimumSize = new Size(900, 600);
+        Size = new Size(1280, 820);
+        StartPosition = FormStartPosition.CenterScreen;
+        BackColor = Color.FromArgb(246, 248, 252);
+
+        var toolbar = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top, Height = 48, Padding = new Padding(8, 7, 8, 5),
+            WrapContents = false, BackColor = Color.White
+        };
+        AddButton(toolbar, "←", (_, _) => CurrentBrowser()?.GoBack());
+        AddButton(toolbar, "→", (_, _) => CurrentBrowser()?.GoForward());
+        AddButton(toolbar, "⟳", (_, _) => CurrentBrowser()?.Reload());
+        AddButton(toolbar, "+ New tab", (_, _) => _ = AddTabAsync());
+        AddButton(toolbar, "Go", (_, _) => NavigateAddress());
+        address.Width = 600;
+        address.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { NavigateAddress(); e.SuppressKeyPress = true; } };
+        toolbar.Controls.Add(address);
+
+        Controls.Add(tabs);
+        Controls.Add(status);
+        Controls.Add(toolbar);
+        tabs.SelectedIndexChanged += (_, _) => UpdateAddress();
+        Shown += async (_, _) => await AddTabAsync("https://www.google.com");
+    }
+
+    private static void AddButton(Control parent, string text, EventHandler click)
+    {
+        var button = new Button
+        {
+            Text = text, AutoSize = true, Height = 32, FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(238, 243, 252), ForeColor = Color.FromArgb(30, 50, 85),
+            Margin = new Padding(3, 0, 5, 0), Padding = new Padding(8, 0, 8, 0)
+        };
+        button.FlatAppearance.BorderSize = 0;
+        button.Click += click;
+        parent.Controls.Add(button);
+    }
+
+    private WebView2? CurrentBrowser() => tabs.SelectedTab?.Controls.OfType<WebView2>().FirstOrDefault();
+
+    private async Task AddTabAsync(string? initialUrl = null)
+    {
+        if (tabs.TabPages.Count >= MaxTabs)
+        {
+            MessageBox.Show($"GORU WEB supports up to {MaxTabs} open tabs.", "Tab limit", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        var slot = nextProfile++;
+        var page = new TabPage("New tab") { BackColor = Color.White, Tag = slot };
+        var view = new WebView2 { Dock = DockStyle.Fill };
+        page.Controls.Add(view);
+        tabs.TabPages.Add(page);
+        tabs.SelectedTab = page;
+        status.Text = "Starting Chromium engine…";
+
+        try
+        {
+            Directory.CreateDirectory(profileRoot);
+            var userData = Path.Combine(profileRoot, $"Tab-{slot:00}");
+            var environment = await CoreWebView2Environment.CreateAsync(null, userData);
+            await view.EnsureCoreWebView2Async(environment);
+            view.CoreWebView2.DocumentTitleChanged += (_, _) =>
+            {
+                var title = view.CoreWebView2.DocumentTitle;
+                page.Text = string.IsNullOrWhiteSpace(title) ? "New tab" : title;
+                if (page.Text.Length > 24) page.Text = page.Text[..24] + "…";
+            };
+            view.CoreWebView2.SourceChanged += (_, _) =>
+            {
+                if (tabs.SelectedTab == page) UpdateAddress();
+            };
+            view.NavigationStarting += (_, _) => status.Text = "Loading…";
+            view.NavigationCompleted += (_, e) => status.Text = e.IsSuccess ? "Done" : $"Navigation: {e.WebErrorStatus}";
+            view.CoreWebView2.Navigate(NormalizeUrl(initialUrl ?? "https://www.google.com"));
+            address.Text = initialUrl ?? "https://www.google.com";
+        }
+        catch (Exception ex)
+        {
+            status.Text = "Browser engine could not start";
+            MessageBox.Show("Unable to initialize the Chromium browser component. Make sure Microsoft Edge WebView2 Runtime is installed.\n\n" + ex.Message,
+                "GORU WEB", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void NavigateAddress()
+    {
+        var browser = CurrentBrowser();
+        if (browser?.CoreWebView2 is null) return;
+        var target = NormalizeUrl(address.Text);
+        browser.CoreWebView2.Navigate(target);
+    }
+
+    private static string NormalizeUrl(string value)
+    {
+        value = value.Trim();
+        if (string.IsNullOrWhiteSpace(value)) return "https://www.google.com";
+        if (!value.Contains("://") && !value.Contains(' ') && value.Contains('.')) return "https://" + value;
+        if (!value.Contains("://")) return "https://www.google.com/search?q=" + Uri.EscapeDataString(value);
+        return value;
+    }
+
+    private void UpdateAddress()
+    {
+        var source = CurrentBrowser()?.Source;
+        if (source is not null) address.Text = source.ToString();
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        foreach (TabPage page in tabs.TabPages)
+            foreach (var browser in page.Controls.OfType<WebView2>())
+                browser.Dispose();
+        base.OnFormClosed(e);
+    }
+}
