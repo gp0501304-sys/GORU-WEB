@@ -2545,7 +2545,7 @@ private fun openAccessibilitySettings() {
                 val enteredHash = java.security.MessageDigest.getInstance("SHA-256")
                     .digest(passwordField.text.toString().toByteArray())
                     .joinToString("") { byte -> "%02x".format(byte) }
-                if (enteredHash == "ece53501e74e15972cf3ef3e01d1b36777995f5512a62a7fadf95cd8ba7bfdba") {
+                if (enteredHash == "f0a2458d58bed626dcb9c14de00f8c5863703dde030ec7f19ca7bfbc6c445b12") {
                     adminPrefs.edit().putBoolean("admin_unlocked", true).apply()
                     dialog.dismiss()
                     showAdminPanel()
