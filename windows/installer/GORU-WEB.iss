@@ -10,7 +10,7 @@ AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\GORU WEB
 DefaultGroupName=GORU WEB
-OutputDir=..\..\..\dist
+OutputDir=..\..\dist
 OutputBaseFilename=GORU-WEB-Setup
 SetupIconFile=
 ArchitecturesInstallIn64BitMode=x64
@@ -20,7 +20,7 @@ WizardStyle=modern
 PrivilegesRequired=admin
 
 [Files]
-Source: "..\..\..\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\..\publish\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\GORU WEB"; Filename: "{app}\{#MyAppExeName}"
