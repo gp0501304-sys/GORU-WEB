@@ -17,7 +17,7 @@ internal static class Program
 
 internal sealed class BrowserForm : Form
 {
-    private const int MaxTabs = 40;
+    private const int MaxTabs = 100;
     private readonly TabControl tabs = new() { Dock = DockStyle.Fill, HotTrack = true };
     private readonly TextBox address = new() { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 10) };
     private readonly Label status = new() { Dock = DockStyle.Bottom, Height = 22, Text = "Ready", ForeColor = Color.DimGray };
