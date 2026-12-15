@@ -2,6 +2,8 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using System.Drawing;
 using System.Text;
+using System.Text.Json;
+using System.Runtime.InteropServices;
 
 namespace GoruWeb.Windows;
 
@@ -23,6 +25,17 @@ internal sealed class BrowserForm : Form
     private readonly Label status = new() { Dock = DockStyle.Bottom, Height = 22, Text = "Ready", ForeColor = Color.DimGray };
     private readonly string profileRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GORU WEB", "Profiles");
     private int nextProfile = 1;
+    private readonly string toolsRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GORU WEB", "Tools");
+    private readonly System.Windows.Forms.Timer clickTimer = new() { Interval = 500 };
+    private readonly List<ClickPoint> clickPoints = new();
+    private int clickIndex;
+    private Form? clickForm;
+    [DllImport("user32.dll")] private static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] private static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extraInfo);
+    private sealed class ScriptItem { public string Name { get; set; } = "Script"; public string Code { get; set; } = ""; public bool Enabled { get; set; } = true; }
+    private sealed class ClickPoint { public int X { get; set; } public int Y { get; set; } public int DelayMs { get; set; } = 500; }
+    private sealed class ClickSequence { public string Format { get; set; } = "GORU_WEB_AUTOCLICK"; public int Version { get; set; } = 1; public List<ClickPoint> Points { get; set; } = new(); }
+
 
     public BrowserForm()
     {
@@ -53,6 +66,7 @@ internal sealed class BrowserForm : Form
         Controls.Add(tabs);
         Controls.Add(status);
         Controls.Add(toolbar);
+        clickTimer.Tick += ClickTimer_Tick;
         tabs.SelectedIndexChanged += (_, _) => UpdateAddress();
         Shown += async (_, _) => await AddTabAsync("https://www.google.com");
     }
@@ -191,8 +205,8 @@ internal sealed class BrowserForm : Form
     }
 
 
-    private void ShowScriptManager() { MessageBox.Show("JavaScript manager is being prepared."); }
-    private void ShowAutoClicker() { MessageBox.Show("AUTO+ clicker is being prepared."); }
+    private void ShowScriptManager() { MessageBox.Show("Script manager loading"); }
+    private void ShowAutoClicker() { MessageBox.Show("AUTO+ loading"); }
 
     private void NavigateAddress()
     {
