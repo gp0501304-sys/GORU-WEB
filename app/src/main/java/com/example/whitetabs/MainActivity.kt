@@ -3118,6 +3118,122 @@ private fun openAccessibilitySettings() {
             override fun onCancelled(error: DatabaseError) {}
         }
         ref.addValueEventListener(announcementListener!!)
+
+        val personalRef = liveDatabase.getReference("announcements/clients").child(deviceId)
+        clientPopupListener?.let { personalRef.removeEventListener(it) }
+        clientPopupListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                if (isFinishing || liveName.isBlank()) return
+                val enabled = snapshot.child("enabled").getValue(Boolean::class.java) == true
+                val title = snapshot.child("title").getValue(String::class.java)?.trim().orEmpty()
+                val message = snapshot.child("message").getValue(String::class.java)?.trim().orEmpty()
+                val locked = snapshot.child("locked").getValue(Boolean::class.java) == true
+                val stamp = snapshot.child("updatedAt").getValue(Long::class.java) ?: 0L
+                if (!enabled || title.isBlank() || message.isBlank()) {
+                    clientPopupDialog?.dismiss()
+                    clientPopupDialog = null
+                    clientPopupUpdatedAt = 0L
+                    return
+                }
+                if (stamp != clientPopupUpdatedAt || locked != clientPopupLocked || clientPopupDialog?.isShowing != true) {
+                    clientPopupUpdatedAt = stamp
+                    showRemoteClientPopup(title, message, locked)
+                }
+            }
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        personalRef.addValueEventListener(clientPopupListener!!)
+    }
+
+    private fun showClientPopupEditor(deviceKey: String, clientName: String, onSaved: () -> Unit) {
+        val editor = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(6), dp(10), 0)
+        }
+        val titleInput = EditText(this).apply { hint = "Popup title"; setSingleLine(true) }
+        val messageInput = EditText(this).apply {
+            hint = "Message for $clientName"
+            minLines = 4
+            gravity = Gravity.TOP
+        }
+        editor.addView(titleInput)
+        editor.addView(messageInput)
+        AlertDialog.Builder(this)
+            .setTitle("Send private popup")
+            .setMessage("This message will appear on $clientName's screen. It starts locked and cannot be closed until you unlock it.")
+            .setView(editor)
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("SEND POPUP") { _, _ ->
+                val title = titleInput.text.toString().trim()
+                val message = messageInput.text.toString().trim()
+                if (title.isBlank() || title.length > 80 || message.isBlank() || message.length > 2000) {
+                    Toast.makeText(this, "Enter a title (max 80) and message (max 2000 characters).", Toast.LENGTH_LONG).show()
+                } else {
+                    liveDatabase.getReference("announcements/clients").child(deviceKey).setValue(
+                        mapOf(
+                            "title" to title,
+                            "message" to message,
+                            "enabled" to true,
+                            "locked" to true,
+                            "updatedAt" to ServerValue.TIMESTAMP
+                        )
+                    ).addOnSuccessListener {
+                        Toast.makeText(this, "Popup sent to $clientName.", Toast.LENGTH_SHORT).show()
+                        onSaved()
+                    }.addOnFailureListener {
+                        Toast.makeText(this, "Could not send popup. Check Firebase database rules.", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.show()
+    }
+
+    private fun showRemoteClientPopup(titleText: String, messageText: String, locked: Boolean) {
+        clientPopupDialog?.dismiss()
+        clientPopupLocked = locked
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            background = rounded(Color.WHITE, 22)
+        }
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(84, 57, 210), Color.rgb(20, 153, 190))
+            ).apply { cornerRadius = dp(17).toFloat() }
+        }
+        hero.addView(label("🔔  MESSAGE FROM GORU WEB ADMIN", 10, Color.WHITE, true))
+        hero.addView(label(titleText, 20, Color.WHITE, true).apply { setPadding(0, dp(7), 0, 0) })
+        panel.addView(hero)
+        panel.addView(label(messageText, 15, ink).apply {
+            setPadding(dp(4), dp(16), dp(4), dp(12))
+            setTextIsSelectable(true)
+        })
+        if (locked) panel.addView(label("🔒  Locked by administrator. Waiting for unlock.", 11, Color.rgb(190, 65, 65), true))
+        val builder = AlertDialog.Builder(this).setView(panel).setCancelable(!locked)
+        if (!locked) builder.setPositiveButton("CLOSE", null)
+        builder.setNeutralButton("COPY DETAILS", null)
+        val popup = builder.create()
+        popup.setCancelable(!locked)
+        popup.setCanceledOnTouchOutside(!locked)
+        popup.setOnShowListener {
+            popup.getButton(AlertDialog.BUTTON_NEUTRAL)?.apply {
+                setTextColor(accent)
+                setOnClickListener {
+                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText(titleText, "$titleText\n\n$messageText"))
+                    Toast.makeText(this, "Popup details copied.", Toast.LENGTH_SHORT).show()
+                }
+            }
+            popup.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(muted)
+            popup.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            popup.window?.setLayout((resources.displayMetrics.widthPixels - dp(28)).toInt(), -2)
+        }
+        clientPopupDialog = popup
+        popup.show()
+        popup.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        popup.window?.setLayout((resources.displayMetrics.widthPixels - dp(28)).toInt(), -2)
     }
 
     private fun showAnnouncementBanner(titleText: String, messageText: String) {
