@@ -50,7 +50,7 @@ class FreeVpnActivity : Activity() {
             setPadding(22, 22, 22, 22)
             setBackgroundColor(Color.WHITE)
         }
-        root.addView(TextView(this).apply { text = "FREE VPN"; textSize = 24f; setTextColor(Color.rgb(25,35,60)) })
+        root.addView(TextView(this).apply { text = "PROTON VPN"; textSize = 24f; setTextColor(Color.rgb(25,35,60)) })
         root.addView(TextView(this).apply { text = "Built-in Proton VPN • WireGuard"; textSize = 14f })
         val mode = Spinner(this)
         mode.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Entire Phone", "GORU WEB Only"))
@@ -65,7 +65,7 @@ class FreeVpnActivity : Activity() {
         fun addButton(text: String, action: () -> Unit) {
             root.addView(Button(this).apply { this.text = text; setOnClickListener { action() } })
         }
-        addButton("SIGN IN & DOWNLOAD PROTON CONFIG") { showProtonWebsite() }
+        addButton("AUTO DOWNLOAD & IMPORT PROTON CONFIG") { showProtonWebsite() }
         status = TextView(this).apply {
             textSize = 13f
             setTextColor(Color.rgb(55, 70, 95))
@@ -97,6 +97,7 @@ class FreeVpnActivity : Activity() {
                         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                         .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
                     CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
+                    web.url?.let { req.addRequestHeader("Referer", it) }
                     req.addRequestHeader("User-Agent", userAgent ?: "")
                     val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
                     pendingDownloadId = manager.enqueue(req)
