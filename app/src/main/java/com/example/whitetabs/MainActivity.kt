@@ -56,7 +56,7 @@ import com.google.firebase.database.ValueEventListener
 private const val REQUEST_EXPORT_AUTOCLICK = 7301
 private const val REQUEST_IMPORT_AUTOCLICK = 7302
 
-private const val DEFAULT_INSTAGRAM_LOGIN_SCRIPT = """
+private val DEFAULT_INSTAGRAM_LOGIN_SCRIPT = """
 (async () => {
   "use strict";
 
