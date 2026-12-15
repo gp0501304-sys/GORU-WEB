@@ -5,9 +5,12 @@ The Windows edition uses Microsoft Edge WebView2, a lightweight Chromium-based b
 ## Current starter features
 - Windows 10 and Windows 11 (64-bit)
 - Chromium-based rendering through WebView2
-- Up to 40 open tabs
+- Up to 100 open tabs
 - Separate WebView2 user-data folder for each tab profile
 - Address/search bar, back, forward, refresh, and new tab
+- Per-tab JavaScript manager: add/edit/delete, enable/disable, run selected or enabled scripts, and optional autorun after page load
+- AUTO+ multi-point desktop clicker: screen-coordinate capture, per-point delay, repeat/stop, JSON import/export
+- Per-tab script storage in the user's local application data
 - Self-contained .NET publish and Inno Setup installer workflow
 
 The installer includes Microsoft's WebView2 Evergreen Runtime bootstrapper. The runtime is installed by the setup process if needed.
