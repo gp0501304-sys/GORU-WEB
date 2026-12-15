@@ -43,6 +43,8 @@ internal sealed class BrowserForm : Form
         AddButton(toolbar, "+ New tab", (_, _) => _ = AddTabAsync());
         AddButton(toolbar, "Clear Tab Data", async (_, _) => await ClearCurrentTabDataAsync());
         AddButton(toolbar, "Clear All Tab Data", async (_, _) => await ClearAllTabDataAsync());
+        AddButton(toolbar, "JS Scripts", (_, _) => ShowScriptManager());
+        AddButton(toolbar, "AUTO+", (_, _) => ShowAutoClicker());
         AddButton(toolbar, "Go", (_, _) => NavigateAddress());
         address.Width = 600;
         address.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { NavigateAddress(); e.SuppressKeyPress = true; } };
@@ -187,6 +189,10 @@ internal sealed class BrowserForm : Form
                 "GORU WEB", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
     }
+
+
+    private void ShowScriptManager() { MessageBox.Show("JavaScript manager is being prepared."); }
+    private void ShowAutoClicker() { MessageBox.Show("AUTO+ clicker is being prepared."); }
 
     private void NavigateAddress()
     {
