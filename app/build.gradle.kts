@@ -9,11 +9,12 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.example.whitetabs"
+        // Separate test identity: can be installed alongside the production GORU WEB app.
+        applicationId = "com.goru.web.vpntest"
         minSdk = 24
         targetSdk = 34
-        versionCode = 14
-        versionName = "3.8"
+        versionCode = 1
+        versionName = "3.8-vpn-test"
     }
 
     compileOptions {
