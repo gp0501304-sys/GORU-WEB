@@ -376,6 +376,7 @@ class MainActivity : Activity() {
         addDockAction("VPN", "Open NordVPN", navy2, 13f) { openVpnProvider("com.nordvpn.android", "NordVPN") }
         addDockAction("▦", "Open floating spreadsheet", accent, 25f) { showSpreadsheet() }
         addDockAction("PROXY", "Configure the global browser proxy", navy2, 10f) { showProxySettings() }
+        addDockAction("TEST", "Open isolated browser testing environment", accent, 10f) { showBrowserTestEnvironment() }
 
         dockToggle = TextView(this).apply {
             text = "☰"
@@ -521,6 +522,172 @@ class MainActivity : Activity() {
         }
         d.show()
     }
+    private var testEnvironmentOverlay: FrameLayout? = null
+    private var testEnvironmentWebView: WebView? = null
+    private var testSessionId: String = UUID.randomUUID().toString()
+    private val testSessionLog = mutableListOf<String>()
+
+    private fun showBrowserTestEnvironment() {
+        testEnvironmentOverlay?.let {
+            it.visibility = View.VISIBLE
+            it.bringToFront()
+            return
+        }
+        testSessionId = UUID.randomUUID().toString()
+        val overlay = FrameLayout(this).apply { setBackgroundColor(0x77000000.toInt()); isClickable = true }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(Color.WHITE, 20)
+            clipToOutline = true
+            elevation = dp(18).toFloat()
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(8), dp(8), dp(8))
+            setBackgroundColor(navy)
+        }
+        header.addView(label("BROWSER TEST ENVIRONMENT", 12, Color.WHITE, true),
+            LinearLayout.LayoutParams(0, dp(42), 1f))
+        header.addView(button("PROXY", false) { showProxySettings() },
+            LinearLayout.LayoutParams(dp(58), dp(36)).apply { rightMargin = dp(5) })
+        header.addView(button("×", false) { overlay.visibility = View.GONE },
+            LinearLayout.LayoutParams(dp(38), dp(36)))
+        panel.addView(header)
+
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setBackgroundColor(pale)
+        }
+        val urlInput = EditText(this).apply {
+            hint = "Enter a test website URL"
+            setSingleLine(true)
+            textSize = 13f
+            setTextColor(ink)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = rounded(Color.WHITE, 10)
+            imeOptions = EditorInfo.IME_ACTION_GO
+        }
+        val firstRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        firstRow.addView(urlInput, LinearLayout.LayoutParams(0, dp(42), 1f))
+        firstRow.addView(button("OPEN", true) {
+            val raw = urlInput.text.toString().trim()
+            if (raw.isBlank()) {
+                urlInput.error = "Enter a website"
+            } else {
+                val target = if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://$raw"
+                testEnvironmentWebView?.loadUrl(target)
+                addTestSessionLog("Opened " + runCatching { URL(target).host }.getOrDefault(target))
+            }
+        }, LinearLayout.LayoutParams(dp(62), dp(42)).apply { leftMargin = dp(6) })
+        controls.addView(firstRow)
+
+        val sessionLabel = label("SESSION: " + testSessionId.take(18), 10, muted, true).apply {
+            setPadding(dp(2), dp(6), 0, dp(2))
+            setTextIsSelectable(true)
+        }
+        controls.addView(sessionLabel)
+        val uaLabel = label("USER-AGENT: Android System WebView (device default)", 9, muted).apply {
+            setPadding(dp(2), dp(2), 0, dp(4))
+            setTextIsSelectable(true)
+        }
+        controls.addView(uaLabel)
+
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        actions.addView(button("NEW SESSION", true) {
+            clearBrowserTestEnvironmentData(sessionLabel, uaLabel)
+        }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { rightMargin = dp(5) })
+        actions.addView(button("CHECK PROXY", false) {
+            testEnvironmentWebView?.loadUrl("https://api.ipify.org/")
+            addTestSessionLog("Opened proxy IP-check page")
+        }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { rightMargin = dp(5) })
+        actions.addView(button("LOG", false) { showTestSessionLog() },
+            LinearLayout.LayoutParams(dp(54), dp(38)))
+        controls.addView(actions)
+        panel.addView(controls)
+
+        val web = WebView(this)
+        WebViewCompat.setProfile(web, "goru_browser_test_environment")
+        web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
+        web.settings.databaseEnabled = true
+        web.settings.loadsImagesAutomatically = true
+        web.settings.javaScriptCanOpenWindowsAutomatically = false
+        web.settings.setSupportMultipleWindows(false)
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                if (!url.isNullOrBlank()) {
+                    val currentUa = view?.settings?.userAgentString.orEmpty()
+                    uaLabel.text = "USER-AGENT: " + if (currentUa.isBlank()) "Unavailable" else currentUa
+                }
+            }
+        }
+        web.webChromeClient = WebChromeClient()
+        web.setBackgroundColor(Color.WHITE)
+        web.loadUrl("about:blank")
+        testEnvironmentWebView = web
+        panel.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        overlay.addView(panel, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER).apply {
+            setMargins(dp(14), dp(54), dp(14), dp(54))
+        })
+        webHost.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        testEnvironmentOverlay = overlay
+        addTestSessionLog("Created isolated WebView test session")
+        overlay.bringToFront()
+    }
+
+    private fun addTestSessionLog(message: String) {
+        val stamp = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+            .format(java.util.Date())
+        testSessionLog.add(0, "$stamp — $message")
+        while (testSessionLog.size > 30) testSessionLog.removeAt(testSessionLog.lastIndex)
+    }
+
+    private fun clearBrowserTestEnvironmentData(sessionLabel: TextView, uaLabel: TextView) {
+        val web = testEnvironmentWebView ?: return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
+            Toast.makeText(this, "Update Android System WebView or Chrome to clear test data.", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            web.stopLoading()
+            val profile = WebViewCompat.getProfile(web)
+            profile.cookieManager.removeAllCookies {
+                profile.cookieManager.flush()
+                androidx.webkit.WebStorageCompat.deleteBrowsingData(profile.webStorage) {
+                    web.clearHistory()
+                    web.clearFormData()
+                    web.clearCache(true)
+                    testSessionId = UUID.randomUUID().toString()
+                    sessionLabel.text = "SESSION: " + testSessionId.take(18)
+                    uaLabel.text = "USER-AGENT: Android System WebView (device default)"
+                    web.loadUrl("about:blank")
+                    addTestSessionLog("Cleared cookies, site storage, history, forms and cache; generated new app session ID")
+                    Toast.makeText(this, "Test environment data cleared. New app session created.", Toast.LENGTH_LONG).show()
+                }
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not clear test data: " + (e.message ?: e.javaClass.simpleName), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun showTestSessionLog() {
+        val message = if (testSessionLog.isEmpty()) "No test events recorded." else testSessionLog.joinToString("\n")
+        val view = TextView(this).apply {
+            text = message
+            textSize = 12f
+            setTextColor(ink)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            setTextIsSelectable(true)
+        }
+        AlertDialog.Builder(this).setTitle("Test Session Log")
+            .setView(ScrollView(this).apply { addView(view) })
+            .setPositiveButton("CLOSE", null).show()
+    }
+
     private fun showInstagramBusinessWindow() {
         val existing = instagramWindowOverlay
         if (existing != null) {
