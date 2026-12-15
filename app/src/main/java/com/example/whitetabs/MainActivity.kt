@@ -2313,8 +2313,8 @@ private fun openAccessibilitySettings() {
         val existingUser = firebaseAuth.currentUser
         if (existingUser != null) {
             liveUid = existingUser.uid
-            attachAnnouncementListener()
             if (liveName.isBlank()) promptForCommunityName() else {
+                attachAnnouncementListener()
                 publishCommunityName()
                 attachCommunityListeners()
                 attachChatNotifications()
@@ -2327,9 +2327,9 @@ private fun openAccessibilitySettings() {
             .addOnSuccessListener { result ->
                 liveUid = result.user?.uid
                 if (liveUid.isNullOrBlank()) return@addOnSuccessListener
-                attachAnnouncementListener()
                 if (liveName.isBlank()) promptForCommunityName()
                 else {
+                    attachAnnouncementListener()
                     publishCommunityName()
                     attachCommunityListeners()
                     attachChatNotifications()
@@ -2367,6 +2367,7 @@ private fun openAccessibilitySettings() {
                 getSharedPreferences("browser", MODE_PRIVATE).edit()
                     .putString("community_display_name", chosen).apply()
                 dialog.dismiss()
+                attachAnnouncementListener()
                 publishCommunityName()
                 attachCommunityListeners()
                 attachChatNotifications()
@@ -3090,7 +3091,7 @@ private fun openAccessibilitySettings() {
         announcementListener?.let { ref.removeEventListener(it) }
         announcementListener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
-                if (announcementDialogShownThisLaunch || isFinishing) return
+                if (announcementDialogShownThisLaunch || isFinishing || liveName.isBlank()) return
                 val enabled = snapshot.child("enabled").getValue(Boolean::class.java) == true
                 val title = snapshot.child("title").getValue(String::class.java)?.trim().orEmpty()
                 val message = snapshot.child("message").getValue(String::class.java)?.trim().orEmpty()
