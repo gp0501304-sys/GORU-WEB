@@ -590,7 +590,21 @@ class MainActivity : Activity() {
         web.settings.loadsImagesAutomatically = true
         web.settings.javaScriptCanOpenWindowsAutomatically = false
         web.settings.setSupportMultipleWindows(false)
-        web.webViewClient = WebViewClient()
+        web.webViewClient = object : WebViewClient() {
+            override fun onReceivedHttpAuthRequest(view: WebView?, handler: android.webkit.HttpAuthHandler?, host: String?, realm: String?) {
+                val p = proxyPrefs()
+                val proxyHost = p.getString("server_port", "").orEmpty().substringBefore(":")
+                val user = p.getString("username", "").orEmpty()
+                val pass = p.getString("password", "").orEmpty()
+                if (proxyEnabled && !handler?.useHttpAuthUsernamePassword().orFalse() && !host.isNullOrBlank() && host.equals(proxyHost, true) && user.isNotBlank()) {
+                    handler?.proceed(user, pass)
+                } else if (proxyEnabled && !host.isNullOrBlank() && host.equals(proxyHost, true) && user.isNotBlank()) {
+                    handler?.proceed(user, pass)
+                } else {
+                    handler?.cancel()
+                }
+            }
+        }
         web.webChromeClient = WebChromeClient()
         web.setBackgroundColor(Color.WHITE)
         web.loadUrl("https://business.facebook.com/")
