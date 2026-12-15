@@ -3,7 +3,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main, test/javascript-script-updates]
+    branches: [main, test/javascript-script-updates, feature/android-expandable-dock-default-instagram-js]
   workflow_dispatch:
 
 permissions:
