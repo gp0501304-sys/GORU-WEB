@@ -353,9 +353,7 @@ class MainActivity : Activity() {
                 contentDescription = description
                 visibility = View.GONE
                 setOnClickListener {
-                    dockExpanded = false
-                    dockActions.forEach { it.visibility = View.GONE }
-                    dockToggle?.text = "☰"
+                    // Keep the dock expanded after selecting an action.
                     action()
                 }
             }
@@ -365,11 +363,11 @@ class MainActivity : Activity() {
             })
         }
 
-        addDockAction("▦", "Open floating spreadsheet", accent, 25f) { showSpreadsheet() }
-        addDockAction("VPN", "Open NordVPN", navy2, 13f) { openVpnProvider("com.nordvpn.android", "NordVPN") }
-        addDockAction("CONTACT", "Open contact and social profile links", accent, 8f) { showContactLinks() }
-        addDockAction("JS", "Open JavaScript editor", accent, 11f) { showJavaScriptEditor() }
         addDockAction("NEXT", "Switch to next browser tab", navy2, 10f) { moveTab(1) }
+        addDockAction("JS", "Open JavaScript editor", accent, 11f) { showJavaScriptEditor() }
+        addDockAction("CONTACT", "Open contact and social profile links", accent, 8f) { showContactLinks() }
+        addDockAction("VPN", "Open NordVPN", navy2, 13f) { openVpnProvider("com.nordvpn.android", "NordVPN") }
+        addDockAction("▦", "Open floating spreadsheet", accent, 25f) { showSpreadsheet() }
 
         dockToggle = TextView(this).apply {
             text = "☰"
