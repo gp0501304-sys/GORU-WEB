@@ -89,6 +89,7 @@ class FreeVpnActivity : Activity() {
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
             webViewClient = WebViewClient()
+            val webView = this
             setDownloadListener { url, userAgent, _, _, _ ->
                 try {
                     val fileName = "Proton-${System.currentTimeMillis()}.conf"
@@ -97,7 +98,7 @@ class FreeVpnActivity : Activity() {
                         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                         .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
                     CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
-                    web.url?.let { req.addRequestHeader("Referer", it) }
+                    webView.url?.let { req.addRequestHeader("Referer", it) }
                     req.addRequestHeader("User-Agent", userAgent ?: "")
                     val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
                     pendingDownloadId = manager.enqueue(req)
