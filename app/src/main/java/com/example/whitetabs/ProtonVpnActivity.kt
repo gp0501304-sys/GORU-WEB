@@ -101,7 +101,7 @@ class FreeVpnActivity : Activity() {
                     val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
                     pendingDownloadId = manager.enqueue(req)
                     status.text = "Downloading Proton WireGuard configuration…"
-                    Toast.makeText(this@FreeVpnActivity, "Configuration downloading. It will be added automatically.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@FreeVpnActivity, "Proton configuration downloading. It will be imported automatically.", Toast.LENGTH_LONG).show()
                 } catch (e: Exception) {
                     Toast.makeText(this@FreeVpnActivity, e.message ?: "Download failed", Toast.LENGTH_LONG).show()
                 }
@@ -129,7 +129,7 @@ class FreeVpnActivity : Activity() {
             saveConfig(raw)
             runOnUiThread {
                 updateConfigStatus()
-                Toast.makeText(this, "Proton .conf added automatically. You can connect now.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Proton WireGuard configuration imported. You can connect now.", Toast.LENGTH_LONG).show()
             }
         } catch (e: Exception) {
             runOnUiThread {
@@ -165,57 +165,50 @@ class FreeVpnActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun isConfigExpired(): Boolean = false
-
-    /* private fun legacyIsConfigExpired(): Boolean {
-        val savedAt = prefs.getLong("proton_config_saved_at", 0L)
-        val sevenDaysMs = 7L * 24L * 60L * 60L * 1000L
-        return savedAt <= 0L || System.currentTimeMillis() - savedAt >= sevenDaysMs
-    }
-
     private fun updateConfigStatus() {
         if (!::status.isInitialized) return
         val config = prefs.getString("proton_wireguard_config", null)
-        if (config.isNullOrBlank()) {
-            status.text = "No Proton configuration yet • Sign in to download one"
-            return
-        }
-        val savedAt = prefs.getLong("freevpn_config_saved_at", 0L)
-        if (savedAt <= 0L) {
-            status.text = "Proton configuration imported"
-            return
-        }
-        val sevenDaysMs = 7L * 24L * 60L * 60L * 1000L
-        val remaining = savedAt + sevenDaysMs - System.currentTimeMillis()
-        if (remaining <= 0L) {
-            status.text = "Proton configuration ready"
+        status.text = if (config.isNullOrBlank()) {
+            "No Proton configuration yet • Sign in to download one"
         } else {
-            val daysLeft = (remaining + 24L * 60L * 60L * 1000L - 1L) / (24L * 60L * 60L * 1000L)
-            status.text = "Proton configuration ready"
+            "Proton WireGuard configuration ready • You can connect"
         }
     }
 
     private fun connect() {
-        val raw = prefs.getString("freevpn_wireguard_config", null)
+        val raw = prefs.getString("proton_wireguard_config", null)
         if (raw.isNullOrBlank()) {
-            AlertDialog.Builder(this).setMessage("Sign in to your Proton VPN account, open Downloads → WireGuard configuration, choose a server, tap Create, then Download. GORU WEB will import the .conf file automatically.")
-                .setPositiveButton("SET UP PROTON VPN") { _, _ -> showProtonWebsite() }.setNegativeButton("CANCEL", null).show()
+            AlertDialog.Builder(this)
+                .setTitle("Set up Proton VPN")
+                .setMessage("Sign in to your Proton VPN account, open Downloads → WireGuard configuration, choose a server, tap Create, then Download. GORU WEB will automatically import the downloaded .conf file.")
+                .setPositiveButton("SET UP PROTON VPN") { _, _ -> showProtonWebsite() }
+                .setNegativeButton("CANCEL", null)
+                .show()
             return
         }
-        if (false) {
-            
-        }
         val consent = VpnService.prepare(this)
-        if (consent != null) { startActivityForResult(consent, requestConsent); return }
-        val onlyBrowser = prefs.getBoolean("freevpn_browser_only", false)
+        if (consent != null) {
+            startActivityForResult(consent, requestConsent)
+            return
+        }
+        val onlyBrowser = prefs.getBoolean("proton_browser_only", false)
         Thread {
             try {
                 if (controller == null) controller = ProtonWireGuard(this)
                 controller!!.connect(raw, onlyBrowser, packageName)
-                runOnUiThread { Toast.makeText(this, "VPN connected", Toast.LENGTH_LONG).show() }
+                runOnUiThread {
+                    status.text = if (onlyBrowser) "Proton VPN connected • GORU WEB only"
+                        else "Proton VPN connected • Entire phone"
+                    Toast.makeText(this, "Proton VPN connected", Toast.LENGTH_LONG).show()
+                }
             } catch (e: Exception) {
-                runOnUiThread { AlertDialog.Builder(this).setTitle("VPN connection failed")
-                    .setMessage(e.message ?: "Unknown error").setPositiveButton("OK", null).show() }
+                runOnUiThread {
+                    AlertDialog.Builder(this)
+                        .setTitle("Proton VPN connection failed")
+                        .setMessage(e.message ?: "Unknown error")
+                        .setPositiveButton("OK", null)
+                        .show()
+                }
             }
         }.start()
     }
