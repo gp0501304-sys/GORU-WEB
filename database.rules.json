@@ -48,8 +48,27 @@
     },
     "bannedUsers": {
       "$uid": {
-        ".write": "auth != null",
+        ".write": "auth != null && auth.token.email === 'gp0501304@gmail.com' && auth.token.email_verified === true",
         ".validate": "newData.isBoolean()"
+      }
+    },
+    "deviceRegistry": {
+      "$deviceId": {
+        ".read": "auth != null",
+        ".write": "auth != null && (auth != null && auth.token.email === 'gp0501304@gmail.com' && auth.token.email_verified === true || (auth.uid === data.child('authUid').val() && auth.uid === newData.child('authUid').val()) || (!data.exists() && auth.uid === newData.child('authUid').val()))"
+      }
+    },
+    "deviceAccess": {
+      "$deviceId": {
+        ".read": "auth != null && (auth != null && auth.token.email === 'gp0501304@gmail.com' && auth.token.email_verified === true || root.child('deviceRegistry').child($deviceId).child('authUid').val() === auth.uid)",
+        ".write": "auth != null && auth.token.email === 'gp0501304@gmail.com' && auth.token.email_verified === true",
+        ".validate": "newData.hasChildren(['blocked'])",
+        "blocked": {
+          ".validate": "newData.isBoolean()"
+        },
+        "$other": {
+          ".validate": false
+        }
       }
     }
   }
