@@ -486,7 +486,7 @@ class MainActivity : Activity() {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(Color.rgb(131, 58, 180), Color.rgb(225, 48, 108), Color.rgb(245, 133, 41))
-            ).apply { cornerRadius = dp(12).toFloat() }
+            ).apply { cornerRadius = dp(12).toFloat().toFloat() }
         }
         instagramRow.addView(instagramIcon, LinearLayout.LayoutParams(dp(48), dp(48)))
         val instagramLabel = TextView(this).apply {
@@ -530,7 +530,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 setColor(Color.rgb(36, 161, 222))
-                cornerRadius = dp(12).toFloat()
+                cornerRadius = dp(12).toFloat().toFloat()
             }
         }
         telegramRow.addView(telegramIcon, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -1888,7 +1888,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE)
-                background = GradientDrawable().apply { setColor(color); cornerRadius = dp(12).toFloat() }
+                background = GradientDrawable().apply { setColor(color); cornerRadius = dp(12).toFloat().toFloat() }
                 isClickable = true
                 contentDescription = text
                 setOnClickListener { action() }
@@ -1950,7 +1950,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.WHITE)
-                background = GradientDrawable().apply { setColor(0xEE087ED1.toInt()); cornerRadius = dp(28).toFloat() }
+                background = GradientDrawable().apply { setColor(0xEE087ED1.toInt()); cornerRadius = dp(28).toFloat().toFloat() }
                 elevation = dp(18).toFloat()
                 contentDescription = "Show autoclick controller"
             }
@@ -2759,7 +2759,7 @@ private fun openAccessibilitySettings() {
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
                 intArrayOf(Color.rgb(28, 39, 76), Color.rgb(103, 78, 230), Color.rgb(31, 155, 190))
-            ).apply { cornerRadius = dp(20) }
+            ).apply { cornerRadius = dp(20).toFloat() }
         }
         hero.addView(label("GORU WEB  •  CONTROL CENTRE", 11, Color.WHITE, true))
         hero.addView(label("Welcome, Administrator", 21, Color.WHITE, true).apply { setPadding(0, dp(6), 0, dp(4)) })
@@ -3116,7 +3116,7 @@ private fun openAccessibilitySettings() {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(Color.rgb(91, 76, 235), Color.rgb(25, 151, 204))
-            ).apply { cornerRadius = dp(17) }
+            ).apply { cornerRadius = dp(17).toFloat() }
         }
         hero.addView(label("📢  GORU WEB UPDATE", 11, Color.WHITE, true))
         hero.addView(label(titleText, 20, Color.WHITE, true).apply { setPadding(0, dp(7), 0, 0) })
