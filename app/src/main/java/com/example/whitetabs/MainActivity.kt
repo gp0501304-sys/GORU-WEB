@@ -368,7 +368,6 @@ class MainActivity : Activity() {
         addDockAction("CONTACT", "Open contact and social profile links", accent, 8f) { showContactLinks() }
         addDockAction("VPN", "Open NordVPN", navy2, 13f) { openVpnProvider("com.nordvpn.android", "NordVPN") }
         addDockAction("▦", "Open floating spreadsheet", accent, 25f) { showSpreadsheet() }
-        addDockAction("IG", "Open Instagram Environment and Meta Business Suite", accent, 11f) { showInstagramEnvironmentMenu() }
 
         dockToggle = TextView(this).apply {
             text = "☰"
