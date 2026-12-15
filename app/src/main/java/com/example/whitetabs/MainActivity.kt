@@ -425,6 +425,102 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
+    private fun proxyPrefs() = getSharedPreferences("browser_proxy", MODE_PRIVATE)
+
+    private fun restoreProxyPreference() {
+        proxyEnabled = proxyPrefs().getBoolean("enabled", false)
+        if (proxyEnabled) applyGlobalProxy(false)
+    }
+
+    private fun toggleGlobalProxy(enabled: Boolean) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            Toast.makeText(this, "Proxy override is not supported by this WebView. Update Chrome or Android System WebView.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (enabled) {
+            if (proxyPrefs().getString("server_port", "").isNullOrBlank()) { showProxySettings(); return }
+            applyGlobalProxy(true)
+        } else {
+            ProxyController.getInstance().clearProxyOverride(proxyExecutor, Runnable {
+                runOnUiThread {
+                    proxyEnabled = false
+                    proxyPrefs().edit().putBoolean("enabled", false).apply()
+                    refreshInstagramProxyControls()
+                    Toast.makeText(this, "Proxy disabled for all GORU WEB pages.", Toast.LENGTH_SHORT).show()
+                }
+            })
+        }
+    }
+
+    private fun applyGlobalProxy(showMessage: Boolean) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) return
+        val p = proxyPrefs()
+        val parts = p.getString("server_port", "").orEmpty().trim().split(":")
+        val port = parts.getOrNull(1)?.toIntOrNull()
+        if (parts.size != 2 || parts[0].isBlank() || port == null || port !in 1..65535) {
+            Toast.makeText(this, "Enter a valid server:port.", Toast.LENGTH_LONG).show(); return
+        }
+        val scheme = if (p.getString("type", "HTTPS") == "SOCKS5") "socks5://" else "https://"
+        try {
+            val config = ProxyConfig.Builder().addProxyRule(scheme + parts[0] + ":" + port).build()
+            ProxyController.getInstance().setProxyOverride(config, proxyExecutor, Runnable {
+                runOnUiThread {
+                    proxyEnabled = true
+                    p.edit().putBoolean("enabled", true).apply()
+                    tabs.forEach { it.web?.reload() }
+                    instagramWindowWebView?.reload()
+                    refreshInstagramProxyControls()
+                    if (showMessage) Toast.makeText(this, "Proxy enabled for all GORU WEB WebViews.", Toast.LENGTH_SHORT).show()
+                }
+            })
+        } catch (e: Exception) { Toast.makeText(this, "Proxy error: " + (e.message ?: "unknown"), Toast.LENGTH_LONG).show() }
+    }
+
+    private fun refreshInstagramProxyControls() {
+        val overlay = instagramWindowOverlay ?: return
+        val panel = overlay.getChildAt(0) as? LinearLayout ?: return
+        val header = panel.getChildAt(0) as? LinearLayout ?: return
+        for (i in 0 until header.childCount) {
+            val v = header.getChildAt(i) as? TextView ?: continue
+            if (v.tag == "proxy_toggle") {
+                v.text = if (proxyEnabled) "PROXY ON" else "PROXY OFF"
+                v.background = rounded(if (proxyEnabled) Color.rgb(35, 145, 95) else navy2, 10)
+            }
+        }
+    }
+
+    private fun showProxySettings() {
+        val p = proxyPrefs()
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        fun input(h: String, v: String = "", secret: Boolean = false) = EditText(this).apply {
+            hint = h; setText(v); isSingleLine = true; textSize = 14f; setPadding(dp(10), dp(8), dp(10), dp(8)); background = rounded(pale, 10)
+            if (secret) inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val server = input("Proxy server:port", p.getString("server_port", "").orEmpty())
+        val kind = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("HTTPS", "SOCKS5"))
+            setSelection(if (p.getString("type", "HTTPS") == "SOCKS5") 1 else 0)
+        }
+        val user = input("Username", p.getString("username", "").orEmpty())
+        val pass = input("Password", p.getString("password", "").orEmpty(), true)
+        box.addView(label("SERVER:PORT", 11, ink, true)); box.addView(server)
+        box.addView(label("PROXY TYPE", 11, ink, true)); box.addView(kind)
+        box.addView(label("USERNAME", 11, ink, true)); box.addView(user)
+        box.addView(label("PASSWORD", 11, ink, true)); box.addView(pass)
+        box.addView(label("Applies to all GORU WEB WebViews, not other phone apps. Proxy authentication support depends on the proxy and WebView provider.", 10, muted))
+        val d = AlertDialog.Builder(this).setTitle("Global Proxy Settings").setView(box)
+            .setNegativeButton("CANCEL", null).setNeutralButton("PROXY OFF", null).setPositiveButton("SAVE & CONNECT", null).create()
+        d.setOnShowListener {
+            d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val raw = server.text.toString().trim(); val parts = raw.split(":"); val port = parts.getOrNull(1)?.toIntOrNull()
+                if (parts.size != 2 || parts[0].isBlank() || port == null || port !in 1..65535) { server.error = "Use server:port"; return@setOnClickListener }
+                p.edit().putString("server_port", raw).putString("type", kind.selectedItem.toString()).putString("username", user.text.toString()).putString("password", pass.text.toString()).apply()
+                d.dismiss(); toggleGlobalProxy(true)
+            }
+            d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { d.dismiss(); toggleGlobalProxy(false) }
+        }
+        d.show()
+    }
     private fun showInstagramBusinessWindow() {
         val existing = instagramWindowOverlay
         if (existing != null) {
