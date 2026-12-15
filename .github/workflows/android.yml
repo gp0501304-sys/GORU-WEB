@@ -1,4 +1,5 @@
 name: Build Android APK
+# Rebuild latest GORU WEB device-admin changes
 
 on:
   push:
