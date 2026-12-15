@@ -29,6 +29,8 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.ProfileStore
+import androidx.webkit.ProxyConfig
+import androidx.webkit.ProxyController
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.net.URLEncoder
@@ -86,6 +88,8 @@ class MainActivity : Activity() {
     private val tabs = mutableListOf<BrowserTab>()
     private var instagramWindowOverlay: FrameLayout? = null
     private var instagramWindowWebView: WebView? = null
+    private val proxyExecutor = Executors.newSingleThreadExecutor()
+    private var proxyEnabled = false
     private var activeId = -1
     private var clearingAll = false
     private var floatingAutoClickerOpen = false
@@ -147,6 +151,7 @@ class MainActivity : Activity() {
             return
         }
         buildUi()
+        restoreProxyPreference()
         val p = getSharedPreferences("browser", MODE_PRIVATE)
         // Restore every saved tab (including tabs added by the user) after app restart.
         // Only create the original ten starter tabs on a first launch with no saved session.
@@ -370,6 +375,7 @@ class MainActivity : Activity() {
         addDockAction("CONTACT", "Open contact and social profile links", accent, 8f) { showContactLinks() }
         addDockAction("VPN", "Open NordVPN", navy2, 13f) { openVpnProvider("com.nordvpn.android", "NordVPN") }
         addDockAction("▦", "Open floating spreadsheet", accent, 25f) { showSpreadsheet() }
+        addDockAction("PROXY", "Configure the global browser proxy", navy2, 10f) { showProxySettings() }
 
         dockToggle = TextView(this).apply {
             text = "☰"
