@@ -195,7 +195,7 @@ class MainActivity : Activity() {
         saveTabs()
         getSharedPreferences("browser", MODE_PRIVATE)
             .registerOnSharedPreferenceChangeListener(cloudBackupListener)
-        initializeLiveCommunity()
+        // Firebase is disabled in this VPN-only test build.
     }
 
 
@@ -366,7 +366,7 @@ class MainActivity : Activity() {
         addDockAction("NEXT", "Switch to next browser tab", navy2, 10f) { moveTab(1) }
         addDockAction("JS", "Open JavaScript editor", accent, 11f) { showJavaScriptEditor() }
         addDockAction("CONTACT", "Open contact and social profile links", accent, 8f) { showContactLinks() }
-        addDockAction("VPN", "Open NordVPN", navy2, 13f) { openVpnProvider("com.nordvpn.android", "NordVPN") }
+        addDockAction("VPN", "Open Proton VPN settings", navy2, 13f) { startActivity(android.content.Intent(this, ProtonVpnActivity::class.java)) }
         addDockAction("▦", "Open floating spreadsheet", accent, 25f) { showSpreadsheet() }
 
         dockToggle = TextView(this).apply {
