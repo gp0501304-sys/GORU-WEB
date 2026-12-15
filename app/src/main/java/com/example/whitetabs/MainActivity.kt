@@ -2626,9 +2626,65 @@ private fun openAccessibilitySettings() {
             .setMessage("Sign in with the verified administrator Firebase account.")
             .setView(fields)
             .setNegativeButton("CANCEL", null)
+            .setNeutralButton("RESEND VERIFICATION", null)
             .setPositiveButton("LOGIN", null)
             .create()
         dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                val email = emailField.text.toString().trim()
+                val password = passwordField.text.toString()
+                if (!email.equals("gp0501304@gmail.com", ignoreCase = true)) {
+                    emailField.error = "This email is not authorised"
+                    return@setOnClickListener
+                }
+                if (password.isBlank()) {
+                    passwordField.error = "Enter your password to resend verification"
+                    return@setOnClickListener
+                }
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = false
+                firebaseAuth.signInWithEmailAndPassword(email, password)
+                    .addOnSuccessListener { result ->
+                        val user = result.user
+                        if (user == null || !user.email.equals("gp0501304@gmail.com", ignoreCase = true)) {
+                            firebaseAuth.signOut()
+                            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = true
+                            Toast.makeText(this, "This Firebase account is not authorised.", Toast.LENGTH_LONG).show()
+                            return@addOnSuccessListener
+                        }
+                        user.reload().addOnSuccessListener {
+                            val current = firebaseAuth.currentUser
+                            if (current?.isEmailVerified == true) {
+                                firebaseAuth.signOut()
+                                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = true
+                                Toast.makeText(this, "Admin email is already verified. Tap LOGIN.", Toast.LENGTH_LONG).show()
+                            } else {
+                                current?.sendEmailVerification()
+                                    ?.addOnSuccessListener {
+                                        firebaseAuth.signOut()
+                                        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = true
+                                        Toast.makeText(this, "Verification email sent. Check Inbox and Spam.", Toast.LENGTH_LONG).show()
+                                    }
+                                    ?.addOnFailureListener { error ->
+                                        firebaseAuth.signOut()
+                                        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = true
+                                        Toast.makeText(this, "Could not send verification email: ${error.localizedMessage ?: "Try again."}", Toast.LENGTH_LONG).show()
+                                    } ?: run {
+                                        firebaseAuth.signOut()
+                                        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = true
+                                        Toast.makeText(this, "Could not access the admin account. Try again.", Toast.LENGTH_LONG).show()
+                                    }
+                            }
+                        }.addOnFailureListener { error ->
+                            firebaseAuth.signOut()
+                            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = true
+                            Toast.makeText(this, "Could not refresh account: ${error.localizedMessage ?: "Try again."}", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    .addOnFailureListener { error ->
+                        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled = true
+                        passwordField.error = error.localizedMessage ?: "Admin login failed"
+                    }
+            }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val email = emailField.text.toString().trim()
                 val password = passwordField.text.toString()
