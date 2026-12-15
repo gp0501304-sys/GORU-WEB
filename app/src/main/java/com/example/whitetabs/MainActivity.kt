@@ -366,8 +366,7 @@ class MainActivity : Activity() {
         addDockAction("NEXT", "Switch to next browser tab", navy2, 10f) { moveTab(1) }
         addDockAction("JS", "Open JavaScript editor", accent, 11f) { showJavaScriptEditor() }
         addDockAction("CONTACT", "Open contact and social profile links", accent, 8f) { showContactLinks() }
-        addDockAction("VPN", "Open Proton VPN settings", navy2, 13f) { startActivity(android.content.Intent(this, ProtonVpnActivity::class.java)) }
-        addDockAction("WIND", "Open Windscribe VPN", Color.rgb(255, 122, 32), 9f) { openWindscribe() }
+        addDockAction("VPN", "Open built-in free VPN settings", navy2, 13f) { startActivity(android.content.Intent(this, FreeVpnActivity::class.java)) }
         addDockAction("▦", "Open floating spreadsheet", accent, 25f) { showSpreadsheet() }
 
         dockToggle = TextView(this).apply {
