@@ -124,7 +124,11 @@ internal sealed class BrowserForm : Form
                 if (tabs.SelectedTab == page) UpdateAddress();
             };
             view.NavigationStarting += (_, _) => status.Text = "Loading…";
-            view.NavigationCompleted += (_, e) => status.Text = e.IsSuccess ? "Done" : $"Navigation: {e.WebErrorStatus}";
+            view.NavigationCompleted += async (_, e) =>
+            {
+                status.Text = e.IsSuccess ? "Done" : $"Navigation: {e.WebErrorStatus}";
+                if (e.IsSuccess && File.Exists(Path.Combine(toolsRoot, "autorun-" + slot + ".on"))) await RunEnabledScriptsAsync(slot, view);
+            };
             view.CoreWebView2.Navigate(NormalizeUrl(initialUrl ?? "https://www.google.com"));
             address.Text = initialUrl ?? "https://www.google.com";
         }
@@ -205,8 +209,111 @@ internal sealed class BrowserForm : Form
     }
 
 
-    private void ShowScriptManager() { MessageBox.Show("Script manager loading"); }
-    private void ShowAutoClicker() { MessageBox.Show("AUTO+ loading"); }
+    private string ScriptPath(int slot) => Path.Combine(toolsRoot, "scripts-" + slot + ".json");
+    private List<ScriptItem> LoadScripts(int slot)
+    {
+        try { Directory.CreateDirectory(toolsRoot); return File.Exists(ScriptPath(slot)) ? JsonSerializer.Deserialize<List<ScriptItem>>(File.ReadAllText(ScriptPath(slot))) ?? new() : new(); }
+        catch { return new(); }
+    }
+    private void SaveScripts(int slot, List<ScriptItem> scripts)
+    {
+        Directory.CreateDirectory(toolsRoot);
+        File.WriteAllText(ScriptPath(slot), JsonSerializer.Serialize(scripts, new JsonSerializerOptions { WriteIndented = true }));
+    }
+    private async Task RunEnabledScriptsAsync(int slot, WebView2 view)
+    {
+        foreach (var script in LoadScripts(slot).Where(x => x.Enabled && !string.IsNullOrWhiteSpace(x.Code)))
+            await view.ExecuteScriptAsync(script.Code);
+    }
+    private void ShowScriptManager()
+    {
+        if (tabs.SelectedTab?.Tag is not int slot || CurrentBrowser() is not WebView2 web || web.CoreWebView2 is null) return;
+        var scripts = LoadScripts(slot);
+        using var d = new Form { Text = "TAB " + (tabs.SelectedIndex + 1) + " - JavaScript Manager", Size = new Size(760, 540), StartPosition = FormStartPosition.CenterParent };
+        var list = new ListView { Dock = DockStyle.Fill, View = View.Details, CheckBoxes = true, FullRowSelect = true };
+        list.Columns.Add("Script name", 180); list.Columns.Add("Code preview", 500);
+        void RefreshList()
+        {
+            list.Items.Clear();
+            foreach (var s in scripts) { var it = new ListViewItem(s.Name) { Checked = s.Enabled, Tag = s }; it.SubItems.Add(s.Code.Replace("\r", " ").Replace("\n", " ")); list.Items.Add(it); }
+        }
+        void Save() { foreach (ListViewItem it in list.Items) ((ScriptItem)it.Tag!).Enabled = it.Checked; SaveScripts(slot, scripts); }
+        void Edit(ScriptItem? existing)
+        {
+            var name = new TextBox { Text = existing?.Name ?? "New script", Dock = DockStyle.Top };
+            var code = new TextBox { Text = existing?.Code ?? "", Multiline = true, AcceptsTab = true, ScrollBars = ScrollBars.Both, Dock = DockStyle.Fill, Font = new Font("Consolas", 10) };
+            using var ed = new Form { Text = "JavaScript editor", Size = new Size(680, 460), StartPosition = FormStartPosition.CenterParent };
+            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), RowCount = 3, ColumnCount = 1 };
+            panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 34)); panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+            panel.Controls.Add(name, 0, 0); panel.Controls.Add(code, 0, 1);
+            var save = new Button { Text = "SAVE", DialogResult = DialogResult.OK, Width = 100 }; panel.Controls.Add(save, 0, 2); ed.Controls.Add(panel); ed.AcceptButton = save;
+            if (ed.ShowDialog(d) != DialogResult.OK || string.IsNullOrWhiteSpace(name.Text) || string.IsNullOrWhiteSpace(code.Text)) return;
+            if (existing == null) scripts.Add(new ScriptItem { Name = name.Text.Trim(), Code = code.Text });
+            else { existing.Name = name.Text.Trim(); existing.Code = code.Text; }
+            Save(); RefreshList();
+        }
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 48 };
+        void Add(string label, Action action) { var b = new Button { Text = label, AutoSize = true, Height = 34 }; b.Click += (_, _) => action(); actions.Controls.Add(b); }
+        Add("+ ADD", () => Edit(null));
+        Add("EDIT", () => { if (list.SelectedItems.Count > 0) Edit((ScriptItem)list.SelectedItems[0].Tag!); });
+        Add("DELETE", () => { if (list.SelectedItems.Count > 0) { scripts.Remove((ScriptItem)list.SelectedItems[0].Tag!); Save(); RefreshList(); } });
+        Add("RUN SELECTED", async () => { if (list.SelectedItems.Count == 0) return; var s = (ScriptItem)list.SelectedItems[0].Tag!; if (s.Enabled) await web.ExecuteScriptAsync(s.Code); });
+        Add("RUN ENABLED", async () => { Save(); await RunEnabledScriptsAsync(slot, web); });
+        var auto = new CheckBox { Text = "Autorun enabled scripts after every page load", Dock = DockStyle.Bottom, Height = 30, Checked = File.Exists(Path.Combine(toolsRoot, "autorun-" + slot + ".on")) };
+        auto.CheckedChanged += (_, _) => { Directory.CreateDirectory(toolsRoot); var p = Path.Combine(toolsRoot, "autorun-" + slot + ".on"); if (auto.Checked) File.WriteAllText(p, "1"); else if (File.Exists(p)) File.Delete(p); };
+        list.ItemChecked += (_, _) => { if (d.Visible) Save(); };
+        list.DoubleClick += async (_, _) => { if (list.SelectedItems.Count > 0) { var s = (ScriptItem)list.SelectedItems[0].Tag!; if (s.Enabled) await web.ExecuteScriptAsync(s.Code); } };
+        RefreshList(); d.Controls.Add(list); d.Controls.Add(actions); d.Controls.Add(auto); d.ShowDialog(this);
+    }
+    private void ShowAutoClicker()
+    {
+        if (clickForm is { IsDisposed: false }) { clickForm.Activate(); return; }
+        var d = new Form { Text = "GORU WEB AUTO+", Size = new Size(450, 410), MinimumSize = new Size(420, 360), TopMost = true, StartPosition = FormStartPosition.CenterScreen, FormBorderStyle = FormBorderStyle.SizableToolWindow };
+        clickForm = d;
+        var help = new Label { Text = "Move mouse to target and add its screen position. Sequence repeats until STOP.", Dock = DockStyle.Top, Height = 42, Padding = new Padding(8) };
+        var list = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true };
+        list.Columns.Add("#", 40); list.Columns.Add("X", 90); list.Columns.Add("Y", 90); list.Columns.Add("Delay (ms)", 120);
+        void RefreshList() { list.Items.Clear(); for (int i = 0; i < clickPoints.Count; i++) { var p = clickPoints[i]; list.Items.Add(new ListViewItem(new[] { (i + 1).ToString(), p.X.ToString(), p.Y.ToString(), p.DelayMs.ToString() })); } }
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 112, Padding = new Padding(5) };
+        void Add(string label, Action action) { var b = new Button { Text = label, AutoSize = true, Height = 32 }; b.Click += (_, _) => action(); buttons.Controls.Add(b); }
+        Add("ADD POSITION", () => { var p = Cursor.Position; clickPoints.Add(new ClickPoint { X = p.X, Y = p.Y, DelayMs = 500 }); RefreshList(); });
+        Add("EDIT DELAY", () => { if (list.SelectedIndices.Count == 0) return; var i = list.SelectedIndices[0]; using var edit = new Form { Text = "Delay (milliseconds)", Size = new Size(260, 130), StartPosition = FormStartPosition.CenterParent }; var n = new NumericUpDown { Minimum = 50, Maximum = 60000, Increment = 50, Value = clickPoints[i].DelayMs, Dock = DockStyle.Top }; var ok = new Button { Text = "SAVE", DialogResult = DialogResult.OK, Dock = DockStyle.Bottom }; edit.Controls.Add(n); edit.Controls.Add(ok); if (edit.ShowDialog(d) == DialogResult.OK) { clickPoints[i].DelayMs = (int)n.Value; RefreshList(); } });
+        Add("REMOVE", () => { if (list.SelectedIndices.Count > 0) { clickPoints.RemoveAt(list.SelectedIndices[0]); RefreshList(); } });
+        Add("START", () => { if (clickPoints.Count == 0) { MessageBox.Show("Add at least one point."); return; } clickIndex = 0; clickTimer.Interval = clickPoints[0].DelayMs; clickTimer.Start(); help.Text = "AUTO+ RUNNING - repeating sequence. Press STOP to end."; });
+        Add("STOP", () => { clickTimer.Stop(); help.Text = "Stopped."; });
+        Add("SAVE JSON", SaveClickSequence);
+        Add("IMPORT JSON", () => ImportClickSequence(RefreshList));
+        Add("CLEAR", () => { clickTimer.Stop(); clickPoints.Clear(); RefreshList(); });
+        Add("CLOSE", () => d.Close());
+        RefreshList(); d.Controls.Add(list); d.Controls.Add(buttons); d.Controls.Add(help);
+        d.FormClosed += (_, _) => { clickTimer.Stop(); clickForm = null; };
+        d.Show(this);
+    }
+    private void SaveClickSequence()
+    {
+        if (clickPoints.Count == 0) { MessageBox.Show("Add click points first."); return; }
+        using var save = new SaveFileDialog { Filter = "GORU WEB click sequence (*.json)|*.json", FileName = "goru-autoclick-script.json" };
+        if (save.ShowDialog(this) == DialogResult.OK) File.WriteAllText(save.FileName, JsonSerializer.Serialize(new ClickSequence { Points = clickPoints }, new JsonSerializerOptions { WriteIndented = true }));
+    }
+    private void ImportClickSequence(Action refresh)
+    {
+        using var open = new OpenFileDialog { Filter = "JSON files (*.json)|*.json" };
+        if (open.ShowDialog(this) != DialogResult.OK) return;
+        try
+        {
+            var sequence = JsonSerializer.Deserialize<ClickSequence>(File.ReadAllText(open.FileName));
+            if (sequence == null || sequence.Format != "GORU_WEB_AUTOCLICK" || sequence.Version != 1 || sequence.Points.Count == 0) throw new InvalidDataException("Unsupported or empty sequence.");
+            clickPoints.Clear(); clickPoints.AddRange(sequence.Points.Select(p => new ClickPoint { X = p.X, Y = p.Y, DelayMs = Math.Clamp(p.DelayMs, 50, 60000) })); refresh();
+        }
+        catch (Exception ex) { MessageBox.Show("Import failed: " + ex.Message); }
+    }
+    private void ClickTimer_Tick(object? sender, EventArgs e)
+    {
+        if (clickPoints.Count == 0) { clickTimer.Stop(); return; }
+        var p = clickPoints[clickIndex];
+        SetCursorPos(p.X, p.Y); mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero); mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+        clickIndex = (clickIndex + 1) % clickPoints.Count; clickTimer.Interval = Math.Clamp(clickPoints[clickIndex].DelayMs, 50, 60000);
+    }
 
     private void NavigateAddress()
     {
@@ -233,6 +340,7 @@ internal sealed class BrowserForm : Form
 
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
+        clickTimer.Stop(); clickForm?.Close();
         foreach (TabPage page in tabs.TabPages)
             foreach (var browser in page.Controls.OfType<WebView2>())
                 browser.Dispose();
