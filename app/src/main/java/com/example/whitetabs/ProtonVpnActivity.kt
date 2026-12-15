@@ -67,9 +67,11 @@ class FreeVpnActivity : Activity() {
         }
         addButton("GENERATE FREE VPN CONFIG") { showVpnBookWebsite() }
         status = TextView(this).apply {
-            text = if (prefs.getString("freevpn_wireguard_config", null).isNullOrBlank()) "No free VPN configuration yet" else "Free VPN configuration added"
+            textSize = 13f
+            setTextColor(Color.rgb(55, 70, 95))
         }
         root.addView(status)
+        updateConfigStatus()
         addButton("CONNECT") { connect() }
         addButton("DISCONNECT") {
             Thread {
@@ -124,7 +126,7 @@ class FreeVpnActivity : Activity() {
                 ?: throw java.io.IOException("Cannot read downloaded configuration")
             saveConfig(raw)
             runOnUiThread {
-                status.text = "Free VPN configuration added — ready to connect"
+                updateConfigStatus()
                 Toast.makeText(this, "VPNBook .conf added automatically. You can connect now.", Toast.LENGTH_LONG).show()
             }
         } catch (e: Exception) {
@@ -141,7 +143,10 @@ class FreeVpnActivity : Activity() {
         require(raw.contains("[Interface]", true) && raw.contains("[Peer]", true)) {
             "The downloaded file is not a valid WireGuard .conf configuration."
         }
-        prefs.edit().putString("freevpn_wireguard_config", raw).apply()
+        prefs.edit()
+            .putString("freevpn_wireguard_config", raw)
+            .putLong("freevpn_config_saved_at", System.currentTimeMillis())
+            .apply()
     }
 
     @Deprecated("Legacy activity result used for Android VPN consent")
@@ -158,11 +163,49 @@ class FreeVpnActivity : Activity() {
         super.onDestroy()
     }
 
+    private fun isConfigExpired(): Boolean {
+        val savedAt = prefs.getLong("freevpn_config_saved_at", 0L)
+        val sevenDaysMs = 7L * 24L * 60L * 60L * 1000L
+        return savedAt <= 0L || System.currentTimeMillis() - savedAt >= sevenDaysMs
+    }
+
+    private fun updateConfigStatus() {
+        if (!::status.isInitialized) return
+        val config = prefs.getString("freevpn_wireguard_config", null)
+        if (config.isNullOrBlank()) {
+            status.text = "No configuration yet • Generate a free VPNBook config"
+            return
+        }
+        val savedAt = prefs.getLong("freevpn_config_saved_at", 0L)
+        if (savedAt <= 0L) {
+            status.text = "Configuration date unknown • Generate a fresh config"
+            return
+        }
+        val sevenDaysMs = 7L * 24L * 60L * 60L * 1000L
+        val remaining = savedAt + sevenDaysMs - System.currentTimeMillis()
+        if (remaining <= 0L) {
+            status.text = "Configuration expired • Renew free configuration"
+        } else {
+            val daysLeft = (remaining + 24L * 60L * 60L * 1000L - 1L) / (24L * 60L * 60L * 1000L)
+            status.text = "Free configuration active • Expires in $daysLeft day(s)"
+        }
+    }
+
     private fun connect() {
         val raw = prefs.getString("freevpn_wireguard_config", null)
         if (raw.isNullOrBlank()) {
             AlertDialog.Builder(this).setMessage("Generate a free WireGuard configuration on VPNBook. Accept its conditions and complete any verification. It will be added automatically.")
                 .setPositiveButton("SET UP") { _, _ -> showVpnBookWebsite() }.setNegativeButton("CANCEL", null).show()
+            return
+        }
+        if (isConfigExpired()) {
+            AlertDialog.Builder(this)
+                .setTitle("Free configuration expired")
+                .setMessage("VPNBook free WireGuard configurations are valid for 7 days. Generate a new free configuration to continue.")
+                .setPositiveButton("RENEW FREE CONFIG") { _, _ -> showVpnBookWebsite() }
+                .setNegativeButton("CANCEL", null)
+                .show()
+            updateConfigStatus()
             return
         }
         val consent = VpnService.prepare(this)
