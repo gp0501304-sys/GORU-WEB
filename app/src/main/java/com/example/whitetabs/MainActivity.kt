@@ -400,7 +400,7 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(27)
+                cornerRadius = dp(27).toFloat()
                 setColor(accent)
                 setStroke(dp(2), Color.WHITE)
             }
