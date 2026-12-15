@@ -56,6 +56,79 @@ import com.google.firebase.database.ValueEventListener
 private const val REQUEST_EXPORT_AUTOCLICK = 7301
 private const val REQUEST_IMPORT_AUTOCLICK = 7302
 
+private const val DEFAULT_INSTAGRAM_LOGIN_SCRIPT = """
+(async () => {
+  "use strict";
+
+  // Enter your own test-account credentials in the JavaScript editor.
+  const USERNAME = "username";
+  const PASSWORD = "ENTER_PASSWORD_HERE";
+
+  const sleep = ms =>
+    new Promise(resolve => setTimeout(resolve, ms));
+
+  if (!location.hostname.endsWith("instagram.com")) {
+    console.log("Please open Instagram.");
+    return;
+  }
+
+  console.log("Instagram Auto Login started.");
+  await sleep(2000);
+
+  const usernameField =
+    document.querySelector('input[name="username"]');
+
+  const passwordField =
+    document.querySelector('input[name="password"]');
+
+  if (!usernameField || !passwordField) {
+    console.log("Login fields not found.");
+    return;
+  }
+
+  function fillField(field, value) {
+    const setter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    ).set;
+
+    setter.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  fillField(usernameField, USERNAME);
+  fillField(passwordField, PASSWORD);
+  console.log("Username and password filled.");
+
+  for (let i = 0; i < 20; i++) {
+    await sleep(500);
+
+    const loginButton = [
+      ...document.querySelectorAll("button")
+    ].find(button =>
+      button.textContent.trim().toLowerCase() === "log in"
+    );
+
+    if (loginButton && !loginButton.disabled) {
+      await sleep(1000);
+      const form = loginButton.closest("form");
+
+      if (form && typeof form.requestSubmit === "function") {
+        form.requestSubmit(loginButton);
+      } else {
+        loginButton.click();
+      }
+
+      console.log("Log in submitted.");
+      return;
+    }
+  }
+
+  console.log("Log in button not found or not enabled.");
+})();
+""".trim()
+
 class MainActivity : Activity() {
     private data class TaskAction(val kind: String, val selector: String, val value: String = "", var delayMs: Long = 1000L)
     private data class SavedTask(val id: Long, val name: String, val actions: List<TaskAction>, val intervalMs: Long = 1000L, val textCondition: String = "", val imageCondition: String = "", val logic: String = "AND")
@@ -176,6 +249,9 @@ class MainActivity : Activity() {
                 createWeb(tab)
             }
         }
+        // Ensure every restored and starter tab has the built-in Instagram login template.
+        ensureDefaultScriptForAllTabs()
+
         // One-time migration: enable custom JavaScript and autorun by default.
         // Users can still turn either setting OFF independently in the JavaScript panel.
         if (!p.getBoolean("js_defaults_on_v2", false)) {
@@ -325,33 +401,55 @@ class MainActivity : Activity() {
 
         webHost = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
         root.addView(webHost, LinearLayout.LayoutParams(-1, 0, 1f))
-        val sheetButton = TextView(this).apply {
-            text = "▦"
-            textSize = 25f
-            typeface = Typeface.DEFAULT_BOLD
+        // Five floating shortcuts are grouped into one expandable bottom-right dock.
+        val dock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(accent) }
-            elevation = dp(8).toFloat()
-            contentDescription = "Open floating spreadsheet"
-            setOnClickListener { showSpreadsheet() }
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            background = rounded(0xCCFFFFFF.toInt(), 20)
+            elevation = dp(12).toFloat()
         }
-        webHost.addView(sheetButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply { rightMargin = dp(16); bottomMargin = dp(18) })
-        val vpnButton = TextView(this).apply {
-            text = "VPN"
-            textSize = 14f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(navy2); setStroke(dp(2), accent) }
-            elevation = dp(8).toFloat()
-            contentDescription = "Open NordVPN"
-            setOnClickListener { openVpnProvider("com.nordvpn.android", "NordVPN") }
+        val dockActions = mutableListOf<TextView>()
+        var dockExpanded = false
+        lateinit var dockToggle: TextView
+
+        fun addDockAction(text: String, description: String, color: Int, textSize: Float = 12f, action: () -> Unit) {
+            val item = TextView(this).apply {
+                this.text = text
+                this.textSize = textSize
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(color)
+                    setStroke(dp(2), if (color == accent) Color.WHITE else accent)
+                }
+                elevation = dp(6).toFloat()
+                contentDescription = description
+                visibility = View.GONE
+                setOnClickListener {
+                    dockExpanded = false
+                    dockActions.forEach { it.visibility = View.GONE }
+                    dockToggle.text = "☰"
+                    action()
+                }
+            }
+            dockActions.add(item)
+            dock.addView(item, LinearLayout.LayoutParams(dp(52), dp(52)).apply {
+                bottomMargin = dp(7)
+            })
         }
-        webHost.addView(vpnButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply { rightMargin = dp(16); bottomMargin = dp(82) })
-        val contactButton = TextView(this).apply {
-            text = "CONTACT"
-            textSize = 9f
+
+        addDockAction("▦", "Open floating spreadsheet", accent, 25f) { showSpreadsheet() }
+        addDockAction("VPN", "Open NordVPN", navy2, 13f) { openVpnProvider("com.nordvpn.android", "NordVPN") }
+        addDockAction("CONTACT", "Open contact and social profile links", accent, 8f) { showContactLinks() }
+        addDockAction("JS", "Open JavaScript editor", accent, 11f) { showJavaScriptEditor() }
+        addDockAction("NEXT", "Switch to next browser tab", navy2, 10f) { moveTab(1) }
+
+        dockToggle = TextView(this).apply {
+            text = "☰"
+            textSize = 23f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
@@ -361,53 +459,18 @@ class MainActivity : Activity() {
                 setStroke(dp(2), Color.WHITE)
             }
             elevation = dp(8).toFloat()
-            contentDescription = "Open contact and social profile links"
-            setOnClickListener { showContactLinks() }
-        }
-        // Keep the contact shortcut directly above the VPN floating button.
-        webHost.addView(contactButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply {
-            rightMargin = dp(16)
-            bottomMargin = dp(146)
-        })
-        val autoclickButton = TextView(this).apply {
-            text = "JS"
-            textSize = 10f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(accent)
-                setStroke(dp(2), Color.WHITE)
+            contentDescription = "Expand floating shortcuts dock"
+            setOnClickListener {
+                dockExpanded = !dockExpanded
+                dockActions.forEach { it.visibility = if (dockExpanded) View.VISIBLE else View.GONE }
+                text = if (dockExpanded) "×" else "☰"
+                contentDescription = if (dockExpanded) "Collapse floating shortcuts dock" else "Expand floating shortcuts dock"
             }
-            elevation = dp(8).toFloat()
-            contentDescription = "Open JavaScript editor"
-            setOnClickListener { showJavaScriptEditor() }
         }
-        // JavaScript shortcut sits immediately above CONTACT in the right-side floating stack.
-        webHost.addView(autoclickButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply {
-            rightMargin = dp(16)
-            bottomMargin = dp(210)
-        })
-        val nextTabButton = TextView(this).apply {
-            text = "NEXT"
-            textSize = 10f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(navy2)
-                setStroke(dp(2), accent)
-            }
-            elevation = dp(8).toFloat()
-            contentDescription = "Switch to next browser tab"
-            setOnClickListener { moveTab(1) }
-        }
-        // Place the floating Next Tab shortcut directly above Autoclick.
-        webHost.addView(nextTabButton, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.END or Gravity.BOTTOM).apply {
-            rightMargin = dp(16)
-            bottomMargin = dp(274)
+        dock.addView(dockToggle, LinearLayout.LayoutParams(dp(54), dp(54)))
+        webHost.addView(dock, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.BOTTOM).apply {
+            rightMargin = dp(14)
+            bottomMargin = dp(16)
         })
         setContentView(root)
     }
@@ -595,10 +658,7 @@ class MainActivity : Activity() {
         }
         val id = nextId++
         val tab = BrowserTab(id, "whitetabs_profile_" + id, url = url)
-        val previousTab = tabs.firstOrNull { it.id == activeId }
-        val previousFirstScript = previousTab?.let { loadScripts(it.id).firstOrNull() }
-        if (previousFirstScript != null) saveScripts(id, listOf(previousFirstScript.copy()))
-        else saveScripts(id, listOf(JsScript("Script 1", "", true)))
+        saveScripts(id, listOf(defaultInstagramScript()))
         tabs.add(tab)
         createWeb(tab)
         activate(id)
@@ -835,7 +895,7 @@ class MainActivity : Activity() {
         val raw = prefs.getString("scripts_" + tabId, null)
         if (raw.isNullOrBlank()) {
             val legacy = prefs.getString("code_" + tabId, "").orEmpty()
-            return if (legacy.isBlank()) mutableListOf() else mutableListOf(JsScript("My first script", legacy, true))
+            return if (legacy.isBlank()) mutableListOf(defaultInstagramScript()) else mutableListOf(JsScript("My first script", legacy, true))
         }
         return try {
             val array = JSONArray(raw)
@@ -845,6 +905,7 @@ class MainActivity : Activity() {
             }
             // Migrate scripts saved by older builds: copied rows may contain the
             // source script's name instead of their own name, and had no saved template.
+            if (loaded.isEmpty()) return mutableListOf(defaultInstagramScript())
             loaded.map { script ->
                 if (script.syncWord.isBlank() || script.syncBaseCode.isNotEmpty()) return@map script
                 val siblingTemplate = loaded.firstOrNull { candidate ->
@@ -860,7 +921,25 @@ class MainActivity : Activity() {
                 val ownTemplate = replaceSyncWord(script.code, script.name, script.syncWord)
                 script.copy(syncBaseCode = siblingTemplate ?: ownTemplate)
             }.toMutableList()
-        } catch (_: Exception) { mutableListOf() }
+        } catch (_: Exception) { mutableListOf(defaultInstagramScript()) }
+    }
+
+    private fun defaultInstagramScript() = JsScript("Instagram Auto Login", DEFAULT_INSTAGRAM_LOGIN_SCRIPT, true)
+
+    private fun ensureDefaultScriptForAllTabs() {
+        tabs.forEach { tab ->
+            val scripts = loadScripts(tab.id)
+            val hasDefault = scripts.any {
+                it.name.equals("Instagram Auto Login", ignoreCase = true) ||
+                    it.code.contains("Instagram Auto Login started.")
+            }
+            if (!hasDefault) {
+                scripts.add(0, defaultInstagramScript())
+                saveScripts(tab.id, scripts)
+            } else if (getSharedPreferences("browser", MODE_PRIVATE).getString("scripts_" + tab.id, null).isNullOrBlank()) {
+                saveScripts(tab.id, scripts)
+            }
+        }
     }
 
     private fun saveScripts(tabId: Int, scripts: List<JsScript>) {
@@ -1055,14 +1134,9 @@ class MainActivity : Activity() {
         if (rows.isEmpty()) addScript(JsScript("Script 1", "", true))
         val scroll = ScrollView(this).apply { addView(list) }
         outer.addView(scroll, LinearLayout.LayoutParams(-1, dp(330)).apply { topMargin = dp(6) })
-        outer.addView(button("+ ADD JAVASCRIPT (COPY LAST)", true) {
-            val sourceRow = rows.lastOrNull()
-            val previous = sourceRow?.let { JsScript(it.name.text.toString(), it.code, it.enabled.isChecked, it.syncWord, it.syncBaseCode) }
-                ?: JsScript("Script 1", "", true)
-            addScript(
-                JsScript(previous.name + " Copy", previous.code, previous.enabled, previous.syncWord),
-                sourceRow?.syncBaseCode
-            )
+        outer.addView(button("+ ADD JAVASCRIPT (COPY DEFAULT)", true) {
+            val defaultCopy = defaultInstagramScript().copy(name = "Instagram Auto Login Copy")
+            addScript(defaultCopy)
             persistRows()
             scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
         }, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(5) })
