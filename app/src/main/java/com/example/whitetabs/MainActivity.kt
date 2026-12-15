@@ -2643,15 +2643,39 @@ private fun openAccessibilitySettings() {
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
                 firebaseAuth.signInWithEmailAndPassword(email, password)
                     .addOnSuccessListener { result ->
-                        val user = result.user
-                        if (user?.email.equals("gp0501304@gmail.com", ignoreCase = true) && user?.isEmailVerified == true) {
-                            dialog.dismiss()
-                            showAdminPanel()
-                        } else {
+                        val signedInUser = result.user
+                        if (signedInUser == null) {
                             firebaseAuth.signOut()
                             dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
-                            Toast.makeText(this, "Admin email must be verified and authorised.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this, "Could not verify the administrator account. Please try again.", Toast.LENGTH_LONG).show()
+                            return@addOnSuccessListener
                         }
+                        // Refresh the Firebase profile so a recently verified email is not rejected
+                        // because the local FirebaseUser object still has stale verification state.
+                        signedInUser.reload()
+                            .addOnSuccessListener {
+                                val refreshedUser = firebaseAuth.currentUser
+                                val authorised = refreshedUser?.email.equals("gp0501304@gmail.com", ignoreCase = true)
+                                val verified = refreshedUser?.isEmailVerified == true
+                                if (authorised && verified) {
+                                    dialog.dismiss()
+                                    showAdminPanel()
+                                } else {
+                                    firebaseAuth.signOut()
+                                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                                    val message = if (!authorised) {
+                                        "This Firebase account is not authorised for admin access."
+                                    } else {
+                                        "Admin email is not verified yet. Verify it in Firebase Authentication, then sign in again."
+                                    }
+                                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                                }
+                            }
+                            .addOnFailureListener { error ->
+                                firebaseAuth.signOut()
+                                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                                Toast.makeText(this, "Could not refresh admin verification: ${error.localizedMessage ?: "Please try again."}", Toast.LENGTH_LONG).show()
+                            }
                     }
                     .addOnFailureListener { error ->
                         dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
