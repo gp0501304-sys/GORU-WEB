@@ -39,6 +39,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.ExecutorService
 import org.json.JSONArray
@@ -110,6 +111,8 @@ class MainActivity : Activity() {
     private val firebaseAuth by lazy { FirebaseAuth.getInstance() }
     private val liveDatabase by lazy { FirebaseDatabase.getInstance("https://goru-web-default-rtdb.firebaseio.com/") }
     private var liveUid: String? = null
+    private var deviceId: String = ""
+    private var accessBlockedDialogShown = false
     private var liveName: String = ""
     private var liveUsersListener: ValueEventListener? = null
     private var liveChatListener: ChildEventListener? = null
@@ -2266,6 +2269,9 @@ private fun openAccessibilitySettings() {
     private fun initializeLiveCommunity() {
         val local = getSharedPreferences("browser", MODE_PRIVATE)
         liveName = local.getString("community_display_name", "") ?: ""
+        deviceId = local.getString("goru_device_id", null) ?: UUID.randomUUID().toString().also { generated ->
+            local.edit().putString("goru_device_id", generated).apply()
+        }
         val existingUser = firebaseAuth.currentUser
         if (existingUser != null) {
             liveUid = existingUser.uid
@@ -2333,6 +2339,13 @@ private fun openAccessibilitySettings() {
     private fun publishCommunityName() {
         val uid = liveUid ?: return
         liveDatabase.getReference("users").child(uid).child("displayName").setValue(liveName)
+        liveDatabase.getReference("deviceRegistry").child(deviceId).updateChildren(
+            mapOf(
+                "displayName" to liveName,
+                "authUid" to uid,
+                "updatedAt" to ServerValue.TIMESTAMP
+            )
+        )
     }
 
     private fun listenForConnection() {
@@ -2357,19 +2370,41 @@ private fun openAccessibilitySettings() {
         val uid = liveUid ?: return
         if (liveName.isBlank()) return
         val userRef = liveDatabase.getReference("users").child(uid)
-        liveDatabase.getReference("bannedUsers").child(uid).get()
-            .addOnSuccessListener { banSnapshot ->
-                if (banSnapshot.getValue(Boolean::class.java) == true) {
+        liveDatabase.getReference("deviceAccess").child(deviceId).child("blocked").get()
+            .addOnSuccessListener { accessSnapshot ->
+                if (accessSnapshot.getValue(Boolean::class.java) == true) {
                     userRef.removeValue()
+                    if (!accessBlockedDialogShown && !isFinishing) {
+                        accessBlockedDialogShown = true
+                        AlertDialog.Builder(this)
+                            .setTitle("Access restricted")
+                            .setMessage("The administrator has blocked this device from using GORU WEB.")
+                            .setCancelable(false)
+                            .setPositiveButton("EXIT APP") { _, _ -> finish() }
+                            .show()
+                    }
                     return@addOnSuccessListener
                 }
-                userRef.updateChildren(
-                    mapOf(
-                        "displayName" to liveName,
-                        "online" to true,
-                        "onlineSince" to ServerValue.TIMESTAMP
-                    )
+                liveDatabase.getReference("deviceRegistry").child(deviceId).updateChildren(
+                    mapOf("displayName" to liveName, "authUid" to uid, "updatedAt" to ServerValue.TIMESTAMP)
                 )
+                liveDatabase.getReference("bannedUsers").child(uid).get()
+                    .addOnSuccessListener { banSnapshot ->
+                        if (banSnapshot.getValue(Boolean::class.java) == true) {
+                            userRef.removeValue()
+                            return@addOnSuccessListener
+                        }
+                        userRef.updateChildren(
+                            mapOf(
+                                "displayName" to liveName,
+                                "online" to true,
+                                "onlineSince" to ServerValue.TIMESTAMP
+                            )
+                        )
+                    }
+            }
+            .addOnFailureListener {
+                Toast.makeText(this, "Could not verify device access. Check Firebase rules and internet.", Toast.LENGTH_LONG).show()
             }
     }
 
@@ -2523,35 +2558,59 @@ private fun openAccessibilitySettings() {
 
     // Shared-password Admin Panel. This is a client-side convenience gate only.
     private fun showAdminPasswordPrompt() {
-        val adminPrefs = getSharedPreferences("admin_security", MODE_PRIVATE)
-        if (adminPrefs.getBoolean("admin_unlocked", false)) {
-            showAdminPanel()
-            return
+        val emailField = EditText(this).apply {
+            hint = "Admin email"
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+            setText("gp0501304@gmail.com")
         }
         val passwordField = EditText(this).apply {
             hint = "Admin password"
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine(true)
         }
+        val fields = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), 0)
+            addView(emailField)
+            addView(passwordField)
+        }
         val dialog = AlertDialog.Builder(this)
-            .setTitle("GORU WEB Admin")
-            .setMessage("Enter the shared admin password.")
-            .setView(passwordField)
+            .setTitle("GORU WEB Admin Login")
+            .setMessage("Sign in with the verified administrator Firebase account.")
+            .setView(fields)
             .setNegativeButton("CANCEL", null)
-            .setPositiveButton("UNLOCK", null)
+            .setPositiveButton("LOGIN", null)
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val enteredHash = java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(passwordField.text.toString().toByteArray())
-                    .joinToString("") { byte -> "%02x".format(byte) }
-                if (enteredHash == "f0a2458d58bed626dcb9c14de00f8c5863703dde030ec7f19ca7bfbc6c445b12") {
-                    adminPrefs.edit().putBoolean("admin_unlocked", true).apply()
-                    dialog.dismiss()
-                    showAdminPanel()
-                } else {
-                    passwordField.error = "Incorrect password"
+                val email = emailField.text.toString().trim()
+                val password = passwordField.text.toString()
+                if (!email.equals("gp0501304@gmail.com", ignoreCase = true)) {
+                    emailField.error = "This email is not authorised"
+                    return@setOnClickListener
                 }
+                if (password.isBlank()) {
+                    passwordField.error = "Enter your password"
+                    return@setOnClickListener
+                }
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+                firebaseAuth.signInWithEmailAndPassword(email, password)
+                    .addOnSuccessListener { result ->
+                        val user = result.user
+                        if (user?.email.equals("gp0501304@gmail.com", ignoreCase = true) && user?.isEmailVerified == true) {
+                            dialog.dismiss()
+                            showAdminPanel()
+                        } else {
+                            firebaseAuth.signOut()
+                            dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                            Toast.makeText(this, "Admin email must be verified and authorised.", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    .addOnFailureListener { error ->
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = true
+                        passwordField.error = error.localizedMessage ?: "Admin login failed"
+                    }
             }
         }
         dialog.show()
@@ -2564,6 +2623,11 @@ private fun openAccessibilitySettings() {
         }
         val status = label("Loading users and messages…", 12, muted)
         content.addView(status)
+        content.addView(label("CLIENT DEVICES", 14, ink, true).apply {
+            setPadding(0, dp(12), 0, dp(4))
+        })
+        val devicesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(devicesBox)
         val usersHeading = label("CHAT USERS", 14, ink, true)
         content.addView(usersHeading)
         val usersBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -2582,13 +2646,61 @@ private fun openAccessibilitySettings() {
         val dialog = AlertDialog.Builder(this)
             .setTitle("GORU WEB Admin Panel")
             .setView(scroll)
-            .setPositiveButton("CLOSE", null)
+            .setPositiveButton("LOG OUT", null)
             .setNeutralButton("REFRESH", null)
             .create()
         fun loadAdminData() {
             status.text = "Refreshing…"
+            devicesBox.removeAllViews()
             usersBox.removeAllViews()
             messagesBox.removeAllViews()
+            liveDatabase.getReference("deviceRegistry").get()
+                .addOnSuccessListener { devices ->
+                    if (!dialog.isShowing) return@addOnSuccessListener
+                    devicesBox.removeAllViews()
+                    if (!devices.hasChildren()) devicesBox.addView(label("No registered devices yet.", 12, muted))
+                    devices.children.forEach { device ->
+                        val id = device.key ?: return@forEach
+                        val currentName = device.child("displayName").getValue(String::class.java) ?: "Unnamed"
+                        val row = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            setPadding(dp(6), dp(7), dp(6), dp(7))
+                        }
+                        row.addView(label("$currentName  ·  $id", 12, ink, true))
+                        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                        actions.addView(button("RENAME", false) {
+                            val input = EditText(this@MainActivity).apply { setSingleLine(true); setText(currentName) }
+                            AlertDialog.Builder(this@MainActivity)
+                                .setTitle("Change client name")
+                                .setView(input)
+                                .setNegativeButton("CANCEL", null)
+                                .setPositiveButton("SAVE") { _, _ ->
+                                    val newName = input.text.toString().trim()
+                                    if (newName.length !in 2..24) {
+                                        Toast.makeText(this@MainActivity, "Name must be 2–24 characters.", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        liveDatabase.getReference("deviceRegistry").child(id).child("displayName").setValue(newName)
+                                            .addOnSuccessListener { Toast.makeText(this@MainActivity, "Client name updated.", Toast.LENGTH_SHORT).show(); loadAdminData() }
+                                            .addOnFailureListener { Toast.makeText(this@MainActivity, "Rename failed. Check admin database rules.", Toast.LENGTH_LONG).show() }
+                                    }
+                                }.show()
+                        }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { rightMargin = dp(5) })
+                        val accessRef = liveDatabase.getReference("deviceAccess").child(id).child("blocked")
+                        accessRef.get().addOnSuccessListener { blockedSnapshot ->
+                            if (!dialog.isShowing) return@addOnSuccessListener
+                            val blocked = blockedSnapshot.getValue(Boolean::class.java) == true
+                            actions.addView(button(if (blocked) "UNBLOCK" else "BLOCK", !blocked) {
+                                accessRef.setValue(!blocked)
+                                    .addOnSuccessListener { Toast.makeText(this@MainActivity, if (blocked) "Device unblocked." else "Device blocked.", Toast.LENGTH_SHORT).show(); loadAdminData() }
+                                    .addOnFailureListener { Toast.makeText(this@MainActivity, "Access update failed. Check admin database rules.", Toast.LENGTH_LONG).show() }
+                            }, LinearLayout.LayoutParams(0, dp(38), 1f))
+                        }
+                        row.addView(actions)
+                        devicesBox.addView(row)
+                        devicesBox.addView(View(this).apply { setBackgroundColor(Color.LTGRAY) }, LinearLayout.LayoutParams(-1, dp(1)))
+                    }
+                }
+                .addOnFailureListener { status.text = "Could not load device registry. Check Firebase rules." }
             liveDatabase.getReference("users").get().addOnSuccessListener { users ->
                 if (!dialog.isShowing) return@addOnSuccessListener
                 usersBox.removeAllViews()
@@ -2716,6 +2828,24 @@ private fun openAccessibilitySettings() {
         }
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { loadAdminData() }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                dialog.dismiss()
+                firebaseAuth.signOut()
+                firebaseAuth.signInAnonymously()
+                    .addOnSuccessListener { result ->
+                        liveUid = result.user?.uid
+                        if (liveUid != null) {
+                            publishCommunityName()
+                            attachCommunityListeners()
+                            attachChatNotifications()
+                            setPresenceOnline()
+                            listenForConnection()
+                        }
+                    }
+                    .addOnFailureListener {
+                        Toast.makeText(this, "Could not restore client session. Reopen the app.", Toast.LENGTH_LONG).show()
+                    }
+            }
             loadAdminData()
         }
         dialog.show()
