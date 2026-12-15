@@ -9,7 +9,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.example.whitetabs"
+        applicationId = "com.goru.webtest"
         minSdk = 24
         targetSdk = 34
         versionCode = 14
