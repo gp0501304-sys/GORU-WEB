@@ -596,7 +596,7 @@ class MainActivity : Activity() {
                 val proxyHost = p.getString("server_port", "").orEmpty().substringBefore(":")
                 val user = p.getString("username", "").orEmpty()
                 val pass = p.getString("password", "").orEmpty()
-                if (proxyEnabled && !handler?.useHttpAuthUsernamePassword().orFalse() && !host.isNullOrBlank() && host.equals(proxyHost, true) && user.isNotBlank()) {
+                if (proxyEnabled && !host.isNullOrBlank() && host.equals(proxyHost, true) && user.isNotBlank()) {
                     handler?.proceed(user, pass)
                 } else if (proxyEnabled && !host.isNullOrBlank() && host.equals(proxyHost, true) && user.isNotBlank()) {
                     handler?.proceed(user, pass)
@@ -850,6 +850,14 @@ class MainActivity : Activity() {
         w.settings.setSupportMultipleWindows(false)
         w.setBackgroundColor(Color.WHITE)
         w.webViewClient = object : WebViewClient() {
+            override fun onReceivedHttpAuthRequest(view: WebView?, handler: android.webkit.HttpAuthHandler?, host: String?, realm: String?) {
+                val p = proxyPrefs()
+                val proxyHost = p.getString("server_port", "").orEmpty().substringBefore(":")
+                val user = p.getString("username", "").orEmpty()
+                val pass = p.getString("password", "").orEmpty()
+                if (proxyEnabled && !host.isNullOrBlank() && host.equals(proxyHost, true) && user.isNotBlank()) handler?.proceed(user, pass)
+                else handler?.cancel()
+            }
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 if (tab.id == activeId) {
                     progress.visibility = View.VISIBLE
