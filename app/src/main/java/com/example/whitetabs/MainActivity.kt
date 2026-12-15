@@ -128,6 +128,10 @@ class MainActivity : Activity() {
     private var notificationInitialized = false
     private var connectedListener: ValueEventListener? = null
     private var announcementListener: ValueEventListener? = null
+    private var clientPopupListener: ValueEventListener? = null
+    private var clientPopupDialog: AlertDialog? = null
+    private var clientPopupLocked = false
+    private var clientPopupUpdatedAt = 0L
     private var announcementDialogShownThisLaunch = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -2787,11 +2791,11 @@ private fun openAccessibilitySettings() {
         }
         announcementCard.addView(announcementActions)
         content.addView(announcementCard)
-        content.addView(label("CLIENT DEVICES", 13, ink, true).apply {
-            setPadding(dp(4), dp(16), dp(4), dp(5))
-        })
         content.addView(label("CLIENT DEVICES", 14, ink, true).apply {
-            setPadding(0, dp(12), 0, dp(4))
+            setPadding(0, dp(16), 0, dp(6))
+        })
+        content.addView(label("Choose a client to send a private popup. Locked popups stay on screen until you unlock them.", 11, muted).apply {
+            setPadding(0, 0, 0, dp(8))
         })
         val devicesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(devicesBox)
@@ -2867,12 +2871,12 @@ private fun openAccessibilitySettings() {
                             }
                         }.show()
                 }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(6) })
-                announcementActions.addView(button(if (enabled) "LOCK" else "UNLOCK", !enabled) {
+                announcementActions.addView(button(if (enabled) "ANNOUNCEMENT ON" else "ANNOUNCEMENT OFF", enabled) {
                     if (title.isBlank() || message.isBlank()) {
                         Toast.makeText(this@MainActivity, "Publish an announcement first.", Toast.LENGTH_SHORT).show()
                     } else {
                         ref.child("enabled").setValue(!enabled)
-                            .addOnSuccessListener { Toast.makeText(this@MainActivity, if (enabled) "Announcement locked." else "Announcement unlocked.", Toast.LENGTH_SHORT).show(); loadAnnouncementAdmin() }
+                            .addOnSuccessListener { Toast.makeText(this@MainActivity, if (enabled) "Announcements turned off." else "Announcements turned on.", Toast.LENGTH_SHORT).show(); loadAnnouncementAdmin() }
                             .addOnFailureListener { Toast.makeText(this@MainActivity, "Could not change announcement status. Check Firebase rules.", Toast.LENGTH_LONG).show() }
                     }
                 }, LinearLayout.LayoutParams(0, dp(40), 1f))
@@ -2901,6 +2905,20 @@ private fun openAccessibilitySettings() {
                         }
                         row.addView(label("$currentName  ·  $id", 12, ink, true))
                         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                        actions.addView(button("SEND POPUP", true) {
+                            showClientPopupEditor(id, currentName) { loadAdminData() }
+                        }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { rightMargin = dp(5) })
+                        val clientPopupRef = liveDatabase.getReference("announcements/clients").child(id)
+                        clientPopupRef.get().addOnSuccessListener { popupSnapshot ->
+                            if (!dialog.isShowing) return@addOnSuccessListener
+                            val popupEnabled = popupSnapshot.child("enabled").getValue(Boolean::class.java) == true
+                            val popupLocked = popupSnapshot.child("locked").getValue(Boolean::class.java) == true
+                            if (popupEnabled) actions.addView(button(if (popupLocked) "UNLOCK POPUP" else "LOCK POPUP", !popupLocked) {
+                                clientPopupRef.child("locked").setValue(!popupLocked)
+                                    .addOnSuccessListener { Toast.makeText(this@MainActivity, if (popupLocked) "Client popup unlocked." else "Client popup locked.", Toast.LENGTH_SHORT).show(); loadAdminData() }
+                                    .addOnFailureListener { Toast.makeText(this@MainActivity, "Popup update failed. Check Firebase rules.", Toast.LENGTH_LONG).show() }
+                            }, LinearLayout.LayoutParams(0, dp(38), 1f))
+                        }
                         actions.addView(button("RENAME", false) {
                             val input = EditText(this@MainActivity).apply { setSingleLine(true); setText(currentName) }
                             AlertDialog.Builder(this@MainActivity)
