@@ -60,7 +60,7 @@
     },
     "deviceAccess": {
       "$deviceId": {
-        ".read": "auth != null && (auth != null && auth.token.email === 'gp0501304@gmail.com' && auth.token.email_verified === true || root.child('deviceRegistry').child($deviceId).child('authUid').val() === auth.uid)",
+        ".read": "auth != null",
         ".write": "auth != null && auth.token.email === 'gp0501304@gmail.com' && auth.token.email_verified === true",
         ".validate": "newData.hasChildren(['blocked'])",
         "blocked": {
