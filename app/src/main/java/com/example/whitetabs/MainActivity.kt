@@ -113,6 +113,7 @@ class MainActivity : Activity() {
     private var liveUid: String? = null
     private var deviceId: String = ""
     private var accessBlockedDialogShown = false
+    private var deviceAccessListener: ValueEventListener? = null
     private var liveName: String = ""
     private var liveUsersListener: ValueEventListener? = null
     private var liveChatListener: ChildEventListener? = null
@@ -2272,6 +2273,23 @@ private fun openAccessibilitySettings() {
         deviceId = local.getString("goru_device_id", null) ?: UUID.randomUUID().toString().also { generated ->
             local.edit().putString("goru_device_id", generated).apply()
         }
+        val deviceAccessRef = liveDatabase.getReference("deviceAccess").child(deviceId).child("blocked")
+        deviceAccessListener?.let { deviceAccessRef.removeEventListener(it) }
+        deviceAccessListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                if (snapshot.getValue(Boolean::class.java) == true && !accessBlockedDialogShown && !isFinishing) {
+                    accessBlockedDialogShown = true
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Access restricted")
+                        .setMessage("The administrator has blocked this device from using GORU WEB.")
+                        .setCancelable(false)
+                        .setPositiveButton("EXIT APP") { _, _ -> finish() }
+                        .show()
+                }
+            }
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        deviceAccessRef.addValueEventListener(deviceAccessListener!!)
         val existingUser = firebaseAuth.currentUser
         if (existingUser != null) {
             liveUid = existingUser.uid
