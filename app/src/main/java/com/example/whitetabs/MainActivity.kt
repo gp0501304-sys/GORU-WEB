@@ -546,6 +546,21 @@ class MainActivity : Activity() {
             setBackgroundColor(navy)
         }
         header.addView(label("INSTAGRAM", 14, Color.WHITE, true), LinearLayout.LayoutParams(0, dp(44), 1f))
+        val proxyToggle = TextView(this).apply {
+            tag = "proxy_toggle"
+            text = if (proxyEnabled) "PROXY ON" else "PROXY OFF"
+            textSize = 9f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            setPadding(dp(7), 0, dp(7), 0)
+            background = rounded(if (proxyEnabled) Color.rgb(35, 145, 95) else navy2, 10)
+            setOnClickListener { toggleGlobalProxy(!proxyEnabled) }
+        }
+        header.addView(proxyToggle, LinearLayout.LayoutParams(-2, dp(36)).apply { rightMargin = dp(5) })
+        val editProxy = TextView(this).apply {
+            text = "EDIT PROXY"; textSize = 9f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            setPadding(dp(7), 0, dp(7), 0); background = rounded(accent, 10)
+            setOnClickListener { showProxySettings() }
+        }
+        header.addView(editProxy, LinearLayout.LayoutParams(-2, dp(36)).apply { rightMargin = dp(5) })
         val clearButton = TextView(this).apply {
             text = "CLEAR DATA"
             textSize = 10f
