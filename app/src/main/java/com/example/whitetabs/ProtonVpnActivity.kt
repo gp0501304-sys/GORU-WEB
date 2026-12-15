@@ -17,9 +17,9 @@ import android.webkit.WebViewClient
 import android.widget.*
 import android.graphics.Color
 
-class ProtonVpnActivity : Activity() {
+class FreeVpnActivity : Activity() {
     private val requestConsent = 7402
-    private var controller: ProtonWireGuard? = null
+    private var controller: FreeWireGuard? = null
     private val prefs by lazy { getSharedPreferences("browser", MODE_PRIVATE) }
     private var pendingDownloadId: Long = -1L
     private var receiverRegistered = false
@@ -50,24 +50,24 @@ class ProtonVpnActivity : Activity() {
             setPadding(22, 22, 22, 22)
             setBackgroundColor(Color.WHITE)
         }
-        root.addView(TextView(this).apply { text = "PROTON VPN"; textSize = 24f; setTextColor(Color.rgb(25,35,60)) })
-        root.addView(TextView(this).apply { text = "Embedded WireGuard tunnel"; textSize = 14f })
+        root.addView(TextView(this).apply { text = "FREE VPN"; textSize = 24f; setTextColor(Color.rgb(25,35,60)) })
+        root.addView(TextView(this).apply { text = "Built-in WireGuard VPN • VPNBook free servers"; textSize = 14f })
         val mode = Spinner(this)
         mode.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("Entire Phone", "GORU WEB Only"))
-        mode.setSelection(if (prefs.getBoolean("proton_browser_only", false)) 1 else 0)
+        mode.setSelection(if (prefs.getBoolean("freevpn_browser_only", false)) 1 else 0)
         mode.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
-                prefs.edit().putBoolean("proton_browser_only", position == 1).apply()
+                prefs.edit().putBoolean("freevpn_browser_only", position == 1).apply()
             }
         }
         root.addView(mode)
         fun addButton(text: String, action: () -> Unit) {
             root.addView(Button(this).apply { this.text = text; setOnClickListener { action() } })
         }
-        addButton("SIGN IN & DOWNLOAD CONFIG") { showProtonWebsite() }
+        addButton("GENERATE FREE VPN CONFIG") { showVpnBookWebsite() }
         status = TextView(this).apply {
-            text = if (prefs.getString("proton_wireguard_config", null).isNullOrBlank()) "Configuration not added" else "Configuration added automatically"
+            text = if (prefs.getString("freevpn_wireguard_config", null).isNullOrBlank()) "No free VPN configuration yet" else "Free VPN configuration added"
         }
         root.addView(status)
         addButton("CONNECT") { connect() }
@@ -80,31 +80,31 @@ class ProtonVpnActivity : Activity() {
         setContentView(root)
     }
 
-    private fun showProtonWebsite() {
+    private fun showVpnBookWebsite() {
         val web = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
             webViewClient = WebViewClient()
             setDownloadListener { url, userAgent, _, _, _ ->
                 try {
-                    val fileName = "ProtonVPN-${System.currentTimeMillis()}.conf"
+                    val fileName = "VPNBook-${System.currentTimeMillis()}.conf"
                     val req = DownloadManager.Request(android.net.Uri.parse(url))
-                        .setTitle("Proton WireGuard configuration")
+                        .setTitle("VPNBook WireGuard configuration")
                         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                         .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
                     CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
                     req.addRequestHeader("User-Agent", userAgent ?: "")
                     val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
                     pendingDownloadId = manager.enqueue(req)
-                    status.text = "Downloading Proton configuration…"
-                    Toast.makeText(this@ProtonVpnActivity, "Configuration downloading. It will be added automatically.", Toast.LENGTH_LONG).show()
+                    status.text = "Downloading VPNBook configuration…"
+                    Toast.makeText(this@FreeVpnActivity, "Configuration downloading. It will be added automatically.", Toast.LENGTH_LONG).show()
                 } catch (e: Exception) {
-                    Toast.makeText(this@ProtonVpnActivity, e.message ?: "Download failed", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@FreeVpnActivity, e.message ?: "Download failed", Toast.LENGTH_LONG).show()
                 }
             }
-            loadUrl("https://account.protonvpn.com/downloads")
+            loadUrl("https://ducp1tauzqrtp.cloudfront.net/freevpn/wireguard-vpn")
         }
-        AlertDialog.Builder(this).setTitle("Proton account").setView(web)
+        AlertDialog.Builder(this).setTitle("VPNBook free configuration").setView(web)
             .setNegativeButton("CLOSE") { _, _ -> web.destroy() }.show()
     }
 
@@ -116,7 +116,7 @@ class ProtonVpnActivity : Activity() {
                 if (cursor == null || !cursor.moveToFirst()) throw java.io.IOException("Downloaded file was not found")
                 val column = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
                 if (column < 0 || cursor.getInt(column) != DownloadManager.STATUS_SUCCESSFUL) {
-                    throw java.io.IOException("Proton configuration download failed")
+                    throw java.io.IOException("VPNBook configuration download failed")
                 }
             }
             val uri = manager.getUriForDownloadedFile(downloadId) ?: throw java.io.IOException("Cannot open downloaded configuration")
@@ -124,14 +124,14 @@ class ProtonVpnActivity : Activity() {
                 ?: throw java.io.IOException("Cannot read downloaded configuration")
             saveConfig(raw)
             runOnUiThread {
-                status.text = "Configuration added automatically — ready to connect"
-                Toast.makeText(this, "Proton .conf added automatically. You can connect now.", Toast.LENGTH_LONG).show()
+                status.text = "Free VPN configuration added — ready to connect"
+                Toast.makeText(this, "VPNBook .conf added automatically. You can connect now.", Toast.LENGTH_LONG).show()
             }
         } catch (e: Exception) {
             runOnUiThread {
                 status.text = "Auto-add failed: ${e.message ?: "unknown error"}"
                 AlertDialog.Builder(this).setTitle("Could not add configuration automatically")
-                    .setMessage((e.message ?: "Unknown error") + "\nPlease download a valid WireGuard .conf file.")
+                    .setMessage((e.message ?: "Unknown error") + "\nGenerate a valid WireGuard .conf file on VPNBook.")
                     .setPositiveButton("OK", null).show()
             }
         }
@@ -141,7 +141,7 @@ class ProtonVpnActivity : Activity() {
         require(raw.contains("[Interface]", true) && raw.contains("[Peer]", true)) {
             "The downloaded file is not a valid WireGuard .conf configuration."
         }
-        prefs.edit().putString("proton_wireguard_config", raw).apply()
+        prefs.edit().putString("freevpn_wireguard_config", raw).apply()
     }
 
     @Deprecated("Legacy activity result used for Android VPN consent")
@@ -159,18 +159,18 @@ class ProtonVpnActivity : Activity() {
     }
 
     private fun connect() {
-        val raw = prefs.getString("proton_wireguard_config", null)
+        val raw = prefs.getString("freevpn_wireguard_config", null)
         if (raw.isNullOrBlank()) {
-            AlertDialog.Builder(this).setMessage("Sign in to Proton and download your WireGuard .conf file. It will be added automatically.")
-                .setPositiveButton("SET UP") { _, _ -> showProtonWebsite() }.setNegativeButton("CANCEL", null).show()
+            AlertDialog.Builder(this).setMessage("Generate a free WireGuard configuration on VPNBook. Accept its conditions and complete any verification. It will be added automatically.")
+                .setPositiveButton("SET UP") { _, _ -> showVpnBookWebsite() }.setNegativeButton("CANCEL", null).show()
             return
         }
         val consent = VpnService.prepare(this)
         if (consent != null) { startActivityForResult(consent, requestConsent); return }
-        val onlyBrowser = prefs.getBoolean("proton_browser_only", false)
+        val onlyBrowser = prefs.getBoolean("freevpn_browser_only", false)
         Thread {
             try {
-                if (controller == null) controller = ProtonWireGuard(this)
+                if (controller == null) controller = FreeWireGuard(this)
                 controller!!.connect(raw, onlyBrowser, packageName)
                 runOnUiThread { Toast.makeText(this, "VPN connected", Toast.LENGTH_LONG).show() }
             } catch (e: Exception) {
