@@ -70,6 +70,28 @@
           ".validate": false
         }
       }
+    },
+    "announcements": {
+      ".read": "auth != null",
+      "current": {
+        ".write": "auth != null && auth.token.email === 'gp0501304@gmail.com' && auth.token.email_verified === true",
+        ".validate": "newData.hasChildren(['title', 'message', 'enabled'])",
+        "title": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 80"
+        },
+        "message": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 2000"
+        },
+        "enabled": {
+          ".validate": "newData.isBoolean()"
+        },
+        "updatedAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
     }
   }
 }
