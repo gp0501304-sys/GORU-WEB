@@ -52,6 +52,8 @@ internal sealed class BrowserForm : Form
         };
         AddButton(toolbar, "←", (_, _) => CurrentBrowser()?.GoBack());
         AddButton(toolbar, "→", (_, _) => CurrentBrowser()?.GoForward());
+        AddButton(toolbar, "⏮ Prev Tab", (_, _) => { if (tabs.TabPages.Count > 0) tabs.SelectedIndex = (tabs.SelectedIndex - 1 + tabs.TabPages.Count) % tabs.TabPages.Count; });
+        AddButton(toolbar, "Next Tab ⏭", (_, _) => { if (tabs.TabPages.Count > 0) tabs.SelectedIndex = (tabs.SelectedIndex + 1) % tabs.TabPages.Count; });
         AddButton(toolbar, "⟳", (_, _) => CurrentBrowser()?.Reload());
         AddButton(toolbar, "+ New tab", (_, _) => _ = AddTabAsync());
         AddButton(toolbar, "Clear Tab Data", async (_, _) => await ClearCurrentTabDataAsync());
@@ -68,7 +70,7 @@ internal sealed class BrowserForm : Form
         Controls.Add(toolbar);
         clickTimer.Tick += ClickTimer_Tick;
         tabs.SelectedIndexChanged += (_, _) => UpdateAddress();
-        Shown += async (_, _) => await AddTabAsync("https://www.google.com");
+        Shown += async (_, _) => await AddTabAsync();
     }
 
     private static void AddButton(Control parent, string text, EventHandler click)
@@ -95,7 +97,7 @@ internal sealed class BrowserForm : Form
         }
 
         var slot = nextProfile++;
-        var page = new TabPage("New tab") { BackColor = Color.White, Tag = slot };
+        var page = new TabPage("TAB " + slot) { BackColor = Color.White, Tag = slot };
         var view = new WebView2 { Dock = DockStyle.Fill };
         var tabMenu = new ContextMenuStrip();
         var clearThisTab = new ToolStripMenuItem("Clear This Tab Data");
@@ -115,9 +117,7 @@ internal sealed class BrowserForm : Form
             await view.EnsureCoreWebView2Async(environment);
             view.CoreWebView2.DocumentTitleChanged += (_, _) =>
             {
-                var title = view.CoreWebView2.DocumentTitle;
-                page.Text = string.IsNullOrWhiteSpace(title) ? "New tab" : title;
-                if (page.Text.Length > 24) page.Text = page.Text[..24] + "…";
+                page.Text = "TAB " + slot;
             };
             view.CoreWebView2.SourceChanged += (_, _) =>
             {
@@ -129,8 +129,8 @@ internal sealed class BrowserForm : Form
                 status.Text = e.IsSuccess ? "Done" : $"Navigation: {e.WebErrorStatus}";
                 if (e.IsSuccess && File.Exists(Path.Combine(toolsRoot, "autorun-" + slot + ".on"))) await RunEnabledScriptsAsync(slot, view);
             };
-            view.CoreWebView2.Navigate(NormalizeUrl(initialUrl ?? "https://www.google.com"));
-            address.Text = initialUrl ?? "https://www.google.com";
+            view.CoreWebView2.Navigate(NormalizeUrl(initialUrl ?? "https://www.instagram.com/accounts/login/"));
+            address.Text = initialUrl ?? "https://www.instagram.com/accounts/login/";
         }
         catch (Exception ex)
         {
@@ -326,7 +326,7 @@ internal sealed class BrowserForm : Form
     private static string NormalizeUrl(string value)
     {
         value = value.Trim();
-        if (string.IsNullOrWhiteSpace(value)) return "https://www.google.com";
+        if (string.IsNullOrWhiteSpace(value)) return "https://www.instagram.com/accounts/login/";
         if (!value.Contains("://") && !value.Contains(' ') && value.Contains('.')) return "https://" + value;
         if (!value.Contains("://")) return "https://www.google.com/search?q=" + Uri.EscapeDataString(value);
         return value;
