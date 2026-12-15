@@ -127,6 +127,8 @@ class MainActivity : Activity() {
     private var notificationChatListener: ChildEventListener? = null
     private var notificationInitialized = false
     private var connectedListener: ValueEventListener? = null
+    private var announcementListener: ValueEventListener? = null
+    private var announcementDialogShownThisLaunch = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -2311,6 +2313,7 @@ private fun openAccessibilitySettings() {
         val existingUser = firebaseAuth.currentUser
         if (existingUser != null) {
             liveUid = existingUser.uid
+            attachAnnouncementListener()
             if (liveName.isBlank()) promptForCommunityName() else {
                 publishCommunityName()
                 attachCommunityListeners()
@@ -2324,6 +2327,7 @@ private fun openAccessibilitySettings() {
             .addOnSuccessListener { result ->
                 liveUid = result.user?.uid
                 if (liveUid.isNullOrBlank()) return@addOnSuccessListener
+                attachAnnouncementListener()
                 if (liveName.isBlank()) promptForCommunityName()
                 else {
                     publishCommunityName()
@@ -2745,10 +2749,46 @@ private fun openAccessibilitySettings() {
     private fun showAdminPanel() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(14), dp(12), dp(14), dp(14))
+            setBackgroundColor(pale)
         }
-        val status = label("Loading users and messages…", 12, muted)
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.rgb(28, 39, 76), Color.rgb(103, 78, 230), Color.rgb(31, 155, 190))
+            ).apply { cornerRadius = dp(20) }
+        }
+        hero.addView(label("GORU WEB  •  CONTROL CENTRE", 11, Color.WHITE, true))
+        hero.addView(label("Welcome, Administrator", 21, Color.WHITE, true).apply { setPadding(0, dp(6), 0, dp(4)) })
+        hero.addView(label("Manage client access, community and app announcements.", 12, Color.rgb(235, 239, 255)))
+        content.addView(hero)
+        val status = label("Loading admin controls…", 12, muted).apply {
+            setPadding(dp(4), dp(10), dp(4), dp(8))
+        }
         content.addView(status)
+        val announcementCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+            background = rounded(Color.WHITE, 18)
+        }
+        announcementCard.addView(label("📢  APP ANNOUNCEMENT", 14, ink, true))
+        announcementCard.addView(label("Publish an update banner that clients can close or copy.", 11, muted).apply {
+            setPadding(0, dp(4), 0, dp(10))
+        })
+        val announcementStatus = label("Loading announcement…", 12, muted)
+        announcementCard.addView(announcementStatus)
+        val announcementActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        announcementCard.addView(announcementActions)
+        content.addView(announcementCard)
+        content.addView(label("CLIENT DEVICES", 13, ink, true).apply {
+            setPadding(dp(4), dp(16), dp(4), dp(5))
+        })
         content.addView(label("CLIENT DEVICES", 14, ink, true).apply {
             setPadding(0, dp(12), 0, dp(4))
         })
@@ -2770,13 +2810,79 @@ private fun openAccessibilitySettings() {
         content.addView(messagesBox)
         val scroll = ScrollView(this).apply { addView(content) }
         val dialog = AlertDialog.Builder(this)
-            .setTitle("GORU WEB Admin Panel")
             .setView(scroll)
             .setPositiveButton("LOG OUT", null)
             .setNeutralButton("REFRESH", null)
             .create()
+        fun loadAnnouncementAdmin() {
+            val ref = liveDatabase.getReference("announcements/current")
+            ref.get().addOnSuccessListener { snapshot ->
+                if (!dialog.isShowing) return@addOnSuccessListener
+                val title = snapshot.child("title").getValue(String::class.java).orEmpty()
+                val message = snapshot.child("message").getValue(String::class.java).orEmpty()
+                val enabled = snapshot.child("enabled").getValue(Boolean::class.java) == true
+                announcementStatus.text = if (title.isBlank()) {
+                    "No announcement has been published yet."
+                } else {
+                    "${if (enabled) "● LIVE" else "○ LOCKED"}  $title\n${message.take(150)}${if (message.length > 150) "…" else ""}"
+                }
+                announcementActions.removeAllViews()
+                announcementActions.addView(button("EDIT / PUBLISH", true) {
+                    val editor = LinearLayout(this@MainActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(dp(8), dp(4), dp(8), 0)
+                    }
+                    val titleInput = EditText(this@MainActivity).apply { hint = "Announcement title"; setSingleLine(true); setText(title) }
+                    val messageInput = EditText(this@MainActivity).apply {
+                        hint = "Write update details or new features…"
+                        minLines = 4
+                        gravity = Gravity.TOP
+                        setText(message)
+                    }
+                    editor.addView(titleInput)
+                    editor.addView(messageInput)
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Create app announcement")
+                        .setMessage("This message appears when clients open GORU WEB.")
+                        .setView(editor)
+                        .setNegativeButton("CANCEL", null)
+                        .setPositiveButton("PUBLISH") { _, _ ->
+                            val newTitle = titleInput.text.toString().trim()
+                            val newMessage = messageInput.text.toString().trim()
+                            if (newTitle.isBlank() || newTitle.length > 80 || newMessage.isBlank() || newMessage.length > 2000) {
+                                Toast.makeText(this@MainActivity, "Enter a title (max 80) and details (max 2000 characters).", Toast.LENGTH_LONG).show()
+                            } else {
+                                ref.updateChildren(mapOf(
+                                    "title" to newTitle,
+                                    "message" to newMessage,
+                                    "enabled" to (if (snapshot.exists()) enabled else true),
+                                    "updatedAt" to ServerValue.TIMESTAMP
+                                )).addOnSuccessListener {
+                                    Toast.makeText(this@MainActivity, "Announcement saved.", Toast.LENGTH_SHORT).show()
+                                    loadAnnouncementAdmin()
+                                }.addOnFailureListener {
+                                    Toast.makeText(this@MainActivity, "Could not save announcement. Check Firebase database rules.", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        }.show()
+                }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(6) })
+                announcementActions.addView(button(if (enabled) "LOCK" else "UNLOCK", !enabled) {
+                    if (title.isBlank() || message.isBlank()) {
+                        Toast.makeText(this@MainActivity, "Publish an announcement first.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        ref.child("enabled").setValue(!enabled)
+                            .addOnSuccessListener { Toast.makeText(this@MainActivity, if (enabled) "Announcement locked." else "Announcement unlocked.", Toast.LENGTH_SHORT).show(); loadAnnouncementAdmin() }
+                            .addOnFailureListener { Toast.makeText(this@MainActivity, "Could not change announcement status. Check Firebase rules.", Toast.LENGTH_LONG).show() }
+                    }
+                }, LinearLayout.LayoutParams(0, dp(40), 1f))
+            }.addOnFailureListener {
+                announcementStatus.text = "Could not load announcement. Check Firebase rules."
+            }
+        }
+
         fun loadAdminData() {
             status.text = "Refreshing…"
+            loadAnnouncementAdmin()
             devicesBox.removeAllViews()
             usersBox.removeAllViews()
             messagesBox.removeAllViews()
@@ -2975,6 +3081,71 @@ private fun openAccessibilitySettings() {
             loadAdminData()
         }
         dialog.show()
+    }
+
+
+    // Admin-managed announcement shown once per app launch to every client.
+    private fun attachAnnouncementListener() {
+        val ref = liveDatabase.getReference("announcements/current")
+        announcementListener?.let { ref.removeEventListener(it) }
+        announcementListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                if (announcementDialogShownThisLaunch || isFinishing) return
+                val enabled = snapshot.child("enabled").getValue(Boolean::class.java) == true
+                val title = snapshot.child("title").getValue(String::class.java)?.trim().orEmpty()
+                val message = snapshot.child("message").getValue(String::class.java)?.trim().orEmpty()
+                if (enabled && title.isNotBlank() && message.isNotBlank()) showAnnouncementBanner(title, message)
+            }
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        ref.addValueEventListener(announcementListener!!)
+    }
+
+    private fun showAnnouncementBanner(titleText: String, messageText: String) {
+        if (announcementDialogShownThisLaunch || isFinishing) return
+        announcementDialogShownThisLaunch = true
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            background = rounded(Color.WHITE, 22)
+        }
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(91, 76, 235), Color.rgb(25, 151, 204))
+            ).apply { cornerRadius = dp(17) }
+        }
+        hero.addView(label("📢  GORU WEB UPDATE", 11, Color.WHITE, true))
+        hero.addView(label(titleText, 20, Color.WHITE, true).apply { setPadding(0, dp(7), 0, 0) })
+        panel.addView(hero)
+        panel.addView(label(messageText, 15, ink).apply {
+            setPadding(dp(4), dp(16), dp(4), dp(16))
+            setTextIsSelectable(true)
+        })
+        panel.addView(label("Stay updated with the latest news and features.", 11, muted).apply {
+            setPadding(dp(4), 0, dp(4), dp(12))
+        })
+        val dialog = AlertDialog.Builder(this)
+            .setView(panel)
+            .setNegativeButton("CLOSE", null)
+            .setPositiveButton("COPY DETAILS", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText(titleText, "$titleText\n\n$messageText"))
+                Toast.makeText(this, "Announcement copied.", Toast.LENGTH_SHORT).show()
+            }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(accent)
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(muted)
+            dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+            dialog.window?.setLayout((resources.displayMetrics.widthPixels - dp(28)).toInt(), -2)
+        }
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels - dp(28)).toInt(), -2)
     }
 
     private fun showPublicChat() {
