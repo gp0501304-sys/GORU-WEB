@@ -88,7 +88,26 @@ class FreeVpnActivity : Activity() {
             settings.domStorageEnabled = true
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-            webViewClient = WebViewClient()
+            webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    status.text = "Opening Proton account page…"
+                }
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    status.text = "Proton page loaded • Sign in, open Downloads → WireGuard configuration"
+                }
+                override fun onReceivedError(
+                    view: WebView?, request: android.webkit.WebResourceRequest?,
+                    error: android.webkit.WebResourceError?
+                ) {
+                    super.onReceivedError(view, request, error)
+                    if (request?.isForMainFrame == true) {
+                        status.text = "Page failed to load: ${error?.description ?: "network error"}"
+                    }
+                }
+            }
+            webChromeClient = android.webkit.WebChromeClient()
             val webView = this
             setDownloadListener { url, userAgent, _, _, _ ->
                 try {
@@ -110,8 +129,9 @@ class FreeVpnActivity : Activity() {
             }
             loadUrl("https://account.protonvpn.com/downloads")
         }
-        AlertDialog.Builder(this).setTitle("Proton VPN configuration").setView(web)
-            .setNegativeButton("CLOSE") { _, _ -> web.destroy() }.show()
+        // Use the full activity window: WebView inside a wrap-content AlertDialog
+        // can be measured at zero height on some Android versions.
+        setContentView(web)
     }
 
     private fun importCompletedDownload(downloadId: Long) {
