@@ -3,8 +3,12 @@ package com.example.whitetabs
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.DownloadManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.VpnService
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.webkit.CookieManager
@@ -14,13 +18,33 @@ import android.widget.*
 import android.graphics.Color
 
 class ProtonVpnActivity : Activity() {
-    private val requestImport = 7401
     private val requestConsent = 7402
     private var controller: ProtonWireGuard? = null
     private val prefs by lazy { getSharedPreferences("browser", MODE_PRIVATE) }
+    private var pendingDownloadId: Long = -1L
+    private var receiverRegistered = false
+    private lateinit var status: TextView
+
+    private val downloadReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != DownloadManager.ACTION_DOWNLOAD_COMPLETE) return
+            val completedId = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
+            if (completedId != pendingDownloadId || completedId == -1L) return
+            importCompletedDownload(completedId)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val filter = IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(downloadReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(downloadReceiver, filter)
+        }
+        receiverRegistered = true
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(22, 22, 22, 22)
@@ -41,14 +65,9 @@ class ProtonVpnActivity : Activity() {
         fun addButton(text: String, action: () -> Unit) {
             root.addView(Button(this).apply { this.text = text; setOnClickListener { action() } })
         }
-        addButton("SIGN IN & GENERATE CONFIG") { showProtonWebsite() }
-        addButton("IMPORT .CONF FILE") {
-            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE); type = "*/*"
-            }, requestImport)
-        }
-        val status = TextView(this).apply {
-            text = if (prefs.getString("proton_wireguard_config", null).isNullOrBlank()) "Configuration not imported" else "Configuration ready"
+        addButton("SIGN IN & DOWNLOAD CONFIG") { showProtonWebsite() }
+        status = TextView(this).apply {
+            text = if (prefs.getString("proton_wireguard_config", null).isNullOrBlank()) "Configuration not added" else "Configuration added automatically"
         }
         root.addView(status)
         addButton("CONNECT") { connect() }
@@ -68,56 +87,81 @@ class ProtonVpnActivity : Activity() {
             webViewClient = WebViewClient()
             setDownloadListener { url, userAgent, _, _, _ ->
                 try {
+                    val fileName = "ProtonVPN-${System.currentTimeMillis()}.conf"
                     val req = DownloadManager.Request(android.net.Uri.parse(url))
                         .setTitle("Proton WireGuard configuration")
                         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "ProtonVPN.conf")
+                        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
                     CookieManager.getInstance().getCookie(url)?.let { req.addRequestHeader("Cookie", it) }
                     req.addRequestHeader("User-Agent", userAgent ?: "")
-                    (getSystemService(DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-                    Toast.makeText(this@ProtonVpnActivity, "Downloaded. Now import the .conf file.", Toast.LENGTH_LONG).show()
-                } catch (e: Exception) { Toast.makeText(this@ProtonVpnActivity, e.message ?: "Download failed", Toast.LENGTH_LONG).show() }
+                    val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+                    pendingDownloadId = manager.enqueue(req)
+                    status.text = "Downloading Proton configuration…"
+                    Toast.makeText(this@ProtonVpnActivity, "Configuration downloading. It will be added automatically.", Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this@ProtonVpnActivity, e.message ?: "Download failed", Toast.LENGTH_LONG).show()
+                }
             }
             loadUrl("https://account.protonvpn.com/downloads")
         }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
-            addView(Button(this@ProtonVpnActivity).apply {
-                text = "IMPORT DOWNLOADED CONFIG"
-                setOnClickListener {
-                    val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "*/*" }
-                    startActivityForResult(pick, requestImport)
-                }
-            })
-        }
-        AlertDialog.Builder(this).setTitle("Proton account").setView(box)
+        AlertDialog.Builder(this).setTitle("Proton account").setView(web)
             .setNegativeButton("CLOSE") { _, _ -> web.destroy() }.show()
     }
 
-    @Deprecated("Legacy activity result used for Android VPN consent and document picker")
+    private fun importCompletedDownload(downloadId: Long) {
+        try {
+            val manager = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
+            val query = DownloadManager.Query().setFilterById(downloadId)
+            manager.query(query).use { cursor ->
+                if (cursor == null || !cursor.moveToFirst()) throw java.io.IOException("Downloaded file was not found")
+                val column = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                if (column < 0 || cursor.getInt(column) != DownloadManager.STATUS_SUCCESSFUL) {
+                    throw java.io.IOException("Proton configuration download failed")
+                }
+            }
+            val uri = manager.getUriForDownloadedFile(downloadId) ?: throw java.io.IOException("Cannot open downloaded configuration")
+            val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                ?: throw java.io.IOException("Cannot read downloaded configuration")
+            saveConfig(raw)
+            runOnUiThread {
+                status.text = "Configuration added automatically — ready to connect"
+                Toast.makeText(this, "Proton .conf added automatically. You can connect now.", Toast.LENGTH_LONG).show()
+            }
+        } catch (e: Exception) {
+            runOnUiThread {
+                status.text = "Auto-add failed: ${e.message ?: "unknown error"}"
+                AlertDialog.Builder(this).setTitle("Could not add configuration automatically")
+                    .setMessage((e.message ?: "Unknown error") + "\nPlease download a valid WireGuard .conf file.")
+                    .setPositiveButton("OK", null).show()
+            }
+        }
+    }
+
+    private fun saveConfig(raw: String) {
+        require(raw.contains("[Interface]", true) && raw.contains("[Peer]", true)) {
+            "The downloaded file is not a valid WireGuard .conf configuration."
+        }
+        prefs.edit().putString("proton_wireguard_config", raw).apply()
+    }
+
+    @Deprecated("Legacy activity result used for Android VPN consent")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == requestConsent) {
-            if (resultCode == RESULT_OK) connect()
-            return
+        if (requestCode == requestConsent && resultCode == RESULT_OK) connect()
+    }
+
+    override fun onDestroy() {
+        if (receiverRegistered) {
+            try { unregisterReceiver(downloadReceiver) } catch (_: Exception) {}
+            receiverRegistered = false
         }
-        if (requestCode == requestImport && resultCode == RESULT_OK) {
-            val uri = data?.data ?: return
-            try {
-                val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-                    ?: throw java.io.IOException("Cannot read selected file")
-                require(raw.contains("[Interface]", true) && raw.contains("[Peer]", true)) { "Not a WireGuard configuration" }
-                prefs.edit().putString("proton_wireguard_config", raw).apply()
-                Toast.makeText(this, "WireGuard configuration imported", Toast.LENGTH_LONG).show()
-            } catch (e: Exception) { Toast.makeText(this, e.message ?: "Import failed", Toast.LENGTH_LONG).show() }
-        }
+        super.onDestroy()
     }
 
     private fun connect() {
         val raw = prefs.getString("proton_wireguard_config", null)
         if (raw.isNullOrBlank()) {
-            AlertDialog.Builder(this).setMessage("Generate and import your Proton WireGuard .conf file first.")
+            AlertDialog.Builder(this).setMessage("Sign in to Proton and download your WireGuard .conf file. It will be added automatically.")
                 .setPositiveButton("SET UP") { _, _ -> showProtonWebsite() }.setNegativeButton("CANCEL", null).show()
             return
         }
