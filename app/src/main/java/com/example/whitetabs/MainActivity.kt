@@ -367,6 +367,7 @@ class MainActivity : Activity() {
         addDockAction("JS", "Open JavaScript editor", accent, 11f) { showJavaScriptEditor() }
         addDockAction("CONTACT", "Open contact and social profile links", accent, 8f) { showContactLinks() }
         addDockAction("VPN", "Open Proton VPN settings", navy2, 13f) { startActivity(android.content.Intent(this, ProtonVpnActivity::class.java)) }
+        addDockAction("WIND", "Open Windscribe VPN", Color.rgb(255, 122, 32), 9f) { openWindscribe() }
         addDockAction("▦", "Open floating spreadsheet", accent, 25f) { showSpreadsheet() }
 
         dockToggle = TextView(this).apply {
@@ -395,6 +396,22 @@ class MainActivity : Activity() {
             bottomMargin = dp(16)
         })
         setContentView(root)
+    }
+
+    private fun openWindscribe() {
+        val launch = packageManager.getLaunchIntentForPackage("com.windscribe.vpn")
+        if (launch != null) {
+            startActivity(launch)
+        } else {
+            AlertDialog.Builder(this)
+                .setTitle("Windscribe is not installed")
+                .setMessage("Install the official Windscribe VPN app, create or sign in to your free account, then return here. For GORU WEB-only VPN, enable Split Tunnel → Inclusive and select GORU WEB in Windscribe settings.")
+                .setNegativeButton("CANCEL", null)
+                .setPositiveButton("INSTALL") { _, _ ->
+                    val store = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=com.windscribe.vpn"))
+                    startActivity(store)
+                }.show()
+        }
     }
 
     private fun showPageCookies() {
