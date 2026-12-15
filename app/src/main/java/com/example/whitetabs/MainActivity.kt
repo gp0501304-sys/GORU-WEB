@@ -629,12 +629,13 @@ class MainActivity : Activity() {
             web.stopLoading()
             val profile = WebViewCompat.getProfile(web)
             profile.cookieManager.removeAllCookies {
+                profile.cookieManager.flush()
                 androidx.webkit.WebStorageCompat.deleteBrowsingData(profile.webStorage) {
                     web.clearHistory()
                     web.clearFormData()
                     web.clearCache(true)
                     web.loadUrl("https://business.facebook.com/")
-                    Toast.makeText(this, "Instagram window data cleared.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Instagram window reset: cookies, sessions, site storage, history, forms and cache cleared.", Toast.LENGTH_LONG).show()
                 }
             }
         } catch (e: Exception) {
@@ -1018,15 +1019,19 @@ class MainActivity : Activity() {
             // The WebView stays attached and its profile remains available after clearing.
             web.stopLoading()
             val profile = WebViewCompat.getProfile(web)
-            androidx.webkit.WebStorageCompat.deleteBrowsingData(profile.webStorage) {
-                web.clearHistory()
-                web.clearFormData()
-                web.loadUrl("https://www.instagram.com/accounts/login/?mtn")
-                t.url = "https://www.instagram.com/accounts/login/?mtn"
-                renderTabs()
-                saveTabs()
-                clearingAll = false
-                Toast.makeText(this, "TAB " + (tabs.indexOf(t) + 1) + ": cookies, cache and website data cleared", Toast.LENGTH_LONG).show()
+            profile.cookieManager.removeAllCookies {
+                profile.cookieManager.flush()
+                androidx.webkit.WebStorageCompat.deleteBrowsingData(profile.webStorage) {
+                    web.clearHistory()
+                    web.clearFormData()
+                    web.clearCache(true)
+                    web.loadUrl("https://www.instagram.com/accounts/login/?mtn")
+                    t.url = "https://www.instagram.com/accounts/login/?mtn"
+                    renderTabs()
+                    saveTabs()
+                    clearingAll = false
+                    Toast.makeText(this, "TAB " + (tabs.indexOf(t) + 1) + ": cookies, sessions, site storage, history, forms and cache cleared.", Toast.LENGTH_LONG).show()
+                }
             }
         } catch (e: Exception) {
             clearingAll = false
@@ -1057,10 +1062,14 @@ class MainActivity : Activity() {
         try {
             web.stopLoading()
             val profile = WebViewCompat.getProfile(web)
-            androidx.webkit.WebStorageCompat.deleteBrowsingData(profile.webStorage) {
-                web.clearHistory()
-                web.clearFormData()
-                clearAllProfiles(index + 1)
+            profile.cookieManager.removeAllCookies {
+                profile.cookieManager.flush()
+                androidx.webkit.WebStorageCompat.deleteBrowsingData(profile.webStorage) {
+                    web.clearHistory()
+                    web.clearFormData()
+                    web.clearCache(true)
+                    clearAllProfiles(index + 1)
+                }
             }
         } catch (e: Exception) {
             clearingAll = false
