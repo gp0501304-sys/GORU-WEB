@@ -62,7 +62,7 @@ private val DEFAULT_INSTAGRAM_LOGIN_SCRIPT = """
 
   // Enter your own test-account credentials in the JavaScript editor.
   const USERNAME = "username";
-  const PASSWORD = "ENTER_PASSWORD_HERE";
+  const PASSWORD = "kaka55";
 
   const sleep = ms =>
     new Promise(resolve => setTimeout(resolve, ms));
