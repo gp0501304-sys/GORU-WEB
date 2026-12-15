@@ -9,9 +9,10 @@
       "client_info": {
         "mobilesdk_app_id": "1:997601927757:android:e38d35d5b62dd28a10f204",
         "android_client_info": {
-          "package_name": "com.goru.web.test"
+          "package_name": "com.example.whitetabs"
         }
       },
+      "oauth_client": [],
       "api_key": [
         {
           "current_key": "AIzaSyC9nPGO2Drdm-jIeE-6CGB4zT45cknljcg"
