@@ -6,11 +6,11 @@ import com.wireguard.android.backend.Tunnel
 import com.wireguard.config.Config
 import java.io.ByteArrayInputStream
 
-/** Embedded WireGuard backend. VPNBook supplies the actual peer/key configuration. */
-class FreeWireGuard(context: Context) {
+/** Embedded WireGuard backend. Proton supplies the actual peer/key configuration. */
+class ProtonWireGuard(context: Context) {
     private val backend = GoBackend(context.applicationContext)
     private val tunnel = object : Tunnel {
-        override fun getName(): String = "GoruFreeVPN"
+        override fun getName(): String = "GoruProtonVPN"
         override fun onStateChange(newState: Tunnel.State) {}
     }
 
