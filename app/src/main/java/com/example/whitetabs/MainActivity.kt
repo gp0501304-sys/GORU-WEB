@@ -3223,7 +3223,7 @@ private fun openAccessibilitySettings() {
                 setOnClickListener {
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                     clipboard.setPrimaryClip(android.content.ClipData.newPlainText(titleText, "$titleText\n\n$messageText"))
-                    Toast.makeText(this, "Popup details copied.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "Popup details copied.", Toast.LENGTH_SHORT).show()
                 }
             }
             popup.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(muted)
