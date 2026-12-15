@@ -411,7 +411,7 @@ class MainActivity : Activity() {
         }
         val dockActions = mutableListOf<TextView>()
         var dockExpanded = false
-        lateinit var dockToggle: TextView
+        var dockToggle: TextView? = null
 
         fun addDockAction(text: String, description: String, color: Int, textSize: Float = 12f, action: () -> Unit) {
             val item = TextView(this).apply {
@@ -431,7 +431,7 @@ class MainActivity : Activity() {
                 setOnClickListener {
                     dockExpanded = false
                     dockActions.forEach { it.visibility = View.GONE }
-                    dockToggle.text = "☰"
+                    dockToggle?.text = "☰"
                     action()
                 }
             }
@@ -467,7 +467,7 @@ class MainActivity : Activity() {
                 contentDescription = if (dockExpanded) "Collapse floating shortcuts dock" else "Expand floating shortcuts dock"
             }
         }
-        dock.addView(dockToggle, LinearLayout.LayoutParams(dp(54), dp(54)))
+        dockToggle?.let { dock.addView(it, LinearLayout.LayoutParams(dp(54), dp(54))) }
         webHost.addView(dock, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.BOTTOM).apply {
             rightMargin = dp(14)
             bottomMargin = dp(16)
