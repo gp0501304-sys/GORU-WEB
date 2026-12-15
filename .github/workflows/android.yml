@@ -1,9 +1,8 @@
-name: Build Android APK
-# Rebuild latest GORU WEB device-admin changes
+name: Build GORU WEB VPN Test APK
 
 on:
   push:
-    branches: [main, test/javascript-script-updates]
+    branches: [feature/proton-vpn-dual-mode]
   workflow_dispatch:
 
 permissions:
@@ -11,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    name: Build debug APK
+    name: Build test APK
     runs-on: ubuntu-latest
     steps:
       - name: Check out source
@@ -31,10 +30,10 @@ jobs:
       - name: Assemble debug APK
         run: gradle assembleDebug
 
-      - name: Upload APK artifact
+      - name: Upload test APK
         uses: actions/upload-artifact@v4
         with:
-          name: WhiteTabsBrowser-debug-apk
+          name: GORU-WEB-VPN-TEST
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
