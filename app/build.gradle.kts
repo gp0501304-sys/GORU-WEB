@@ -35,3 +35,5 @@ dependencies {
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-database")
 }
+
+// Test build uses a distinct application ID: com.goru.web.test.
