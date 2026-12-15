@@ -114,6 +114,7 @@ class MainActivity : Activity() {
     private var deviceId: String = ""
     private var accessBlockedDialogShown = false
     private var deviceAccessListener: ValueEventListener? = null
+    private var deviceRegistryListener: ValueEventListener? = null
     private var liveName: String = ""
     private var liveUsersListener: ValueEventListener? = null
     private var liveChatListener: ChildEventListener? = null
@@ -2290,6 +2291,23 @@ private fun openAccessibilitySettings() {
             override fun onCancelled(error: DatabaseError) {}
         }
         deviceAccessRef.addValueEventListener(deviceAccessListener!!)
+        val registryRef = liveDatabase.getReference("deviceRegistry").child(deviceId)
+        deviceRegistryListener?.let { registryRef.removeEventListener(it) }
+        deviceRegistryListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val remoteName = snapshot.child("displayName").getValue(String::class.java) ?: return
+                if (remoteName.isNotBlank() && remoteName != liveName) {
+                    liveName = remoteName
+                    getSharedPreferences("browser", MODE_PRIVATE).edit()
+                        .putString("community_display_name", remoteName).apply()
+                    liveUid?.let { uid ->
+                        liveDatabase.getReference("users").child(uid).child("displayName").setValue(remoteName)
+                    }
+                }
+            }
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        registryRef.addValueEventListener(deviceRegistryListener!!)
         val existingUser = firebaseAuth.currentUser
         if (existingUser != null) {
             liveUid = existingUser.uid
@@ -2356,14 +2374,24 @@ private fun openAccessibilitySettings() {
 
     private fun publishCommunityName() {
         val uid = liveUid ?: return
-        liveDatabase.getReference("users").child(uid).child("displayName").setValue(liveName)
-        liveDatabase.getReference("deviceRegistry").child(deviceId).updateChildren(
-            mapOf(
-                "displayName" to liveName,
-                "authUid" to uid,
-                "updatedAt" to ServerValue.TIMESTAMP
-            )
-        )
+        val registryRef = liveDatabase.getReference("deviceRegistry").child(deviceId)
+        registryRef.get().addOnSuccessListener { registered ->
+            val adminName = registered.child("displayName").getValue(String::class.java)
+            if (!adminName.isNullOrBlank() && adminName != liveName) {
+                liveName = adminName
+                getSharedPreferences("browser", MODE_PRIVATE).edit()
+                    .putString("community_display_name", adminName).apply()
+            }
+            registryRef.updateChildren(
+                mapOf(
+                    "displayName" to liveName,
+                    "authUid" to uid,
+                    "updatedAt" to ServerValue.TIMESTAMP
+                )
+            ).addOnSuccessListener {
+                liveDatabase.getReference("users").child(uid).child("displayName").setValue(liveName)
+            }
+        }
     }
 
     private fun listenForConnection() {
