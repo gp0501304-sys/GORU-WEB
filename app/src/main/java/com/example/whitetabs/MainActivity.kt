@@ -84,6 +84,8 @@ class MainActivity : Activity() {
     )
 
     private val tabs = mutableListOf<BrowserTab>()
+    private var instagramWindowOverlay: FrameLayout? = null
+    private var instagramWindowWebView: WebView? = null
     private var activeId = -1
     private var clearingAll = false
     private var floatingAutoClickerOpen = false
@@ -390,11 +392,123 @@ class MainActivity : Activity() {
             }
         }
         dockToggle?.let { dock.addView(it, LinearLayout.LayoutParams(dp(54), dp(54))) }
+        val instagramButton = TextView(this).apply {
+            text = "◎  INSTAGRAM"
+            textSize = 12f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(27)
+                setColor(accent)
+                setStroke(dp(2), Color.WHITE)
+            }
+            elevation = dp(8).toFloat()
+            contentDescription = "Open Instagram Business Suite window"
+            setOnClickListener { showInstagramBusinessWindow() }
+        }
+        webHost.addView(instagramButton, FrameLayout.LayoutParams(dp(142), dp(54), Gravity.END or Gravity.BOTTOM).apply {
+            rightMargin = dp(82)
+            bottomMargin = dp(16)
+        })
         webHost.addView(dock, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.BOTTOM).apply {
             rightMargin = dp(14)
             bottomMargin = dp(16)
         })
         setContentView(root)
+    }
+
+    private fun showInstagramBusinessWindow() {
+        val existing = instagramWindowOverlay
+        if (existing != null) {
+            existing.visibility = View.VISIBLE
+            existing.bringToFront()
+            return
+        }
+
+        val overlay = FrameLayout(this).apply {
+            setBackgroundColor(0x66000000)
+            isClickable = true
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(Color.WHITE, 22)
+            clipToOutline = true
+            elevation = dp(18).toFloat()
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(8), dp(8), dp(8))
+            setBackgroundColor(navy)
+        }
+        header.addView(label("INSTAGRAM", 14, Color.WHITE, true), LinearLayout.LayoutParams(0, dp(44), 1f))
+        val clearButton = TextView(this).apply {
+            text = "CLEAR DATA"
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(dp(9), 0, dp(9), 0)
+            background = rounded(accent, 12)
+            setOnClickListener { clearInstagramBusinessWindowData() }
+        }
+        header.addView(clearButton, LinearLayout.LayoutParams(-2, dp(36)).apply { rightMargin = dp(7) })
+        val closeButton = TextView(this).apply {
+            text = "×"
+            textSize = 25f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setOnClickListener { overlay.visibility = View.GONE }
+        }
+        header.addView(closeButton, LinearLayout.LayoutParams(dp(38), dp(40)))
+        panel.addView(header, LinearLayout.LayoutParams(-1, -2))
+
+        val web = WebView(this)
+        WebViewCompat.setProfile(web, "instagram_business_window")
+        web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
+        web.settings.databaseEnabled = true
+        web.settings.loadsImagesAutomatically = true
+        web.settings.javaScriptCanOpenWindowsAutomatically = false
+        web.settings.setSupportMultipleWindows(false)
+        web.webViewClient = WebViewClient()
+        web.webChromeClient = WebChromeClient()
+        web.setBackgroundColor(Color.WHITE)
+        web.loadUrl("https://business.facebook.com/")
+        instagramWindowWebView = web
+        panel.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        overlay.addView(panel, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER).apply {
+            setMargins(dp(18), dp(72), dp(18), dp(72))
+        })
+        webHost.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+        instagramWindowOverlay = overlay
+        overlay.bringToFront()
+    }
+
+    private fun clearInstagramBusinessWindowData() {
+        val web = instagramWindowWebView ?: return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
+            Toast.makeText(this, "Update Android System WebView or Chrome to clear this window's data.", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            web.stopLoading()
+            val profile = WebViewCompat.getProfile(web)
+            profile.cookieManager.removeAllCookies {
+                androidx.webkit.WebStorageCompat.deleteBrowsingData(profile.webStorage) {
+                    web.clearHistory()
+                    web.clearFormData()
+                    web.clearCache(true)
+                    web.loadUrl("https://business.facebook.com/")
+                    Toast.makeText(this, "Instagram window data cleared.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        } catch (e: Exception) {
+            Toast.makeText(this, "Could not clear window data: " + (e.message ?: e.javaClass.simpleName), Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun showPageCookies() {
