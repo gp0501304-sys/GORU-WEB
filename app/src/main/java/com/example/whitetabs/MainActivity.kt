@@ -274,6 +274,25 @@ class MainActivity : Activity() {
         tool("AUTO+", 34, true) { showFloatingAutoClicker() }
         tool("CLR", 30) { clearTab(activeId) }
         tool("ALL", 34, true) { confirmClearAll() }
+        // Right-edge switch: run the selected script sequence across every tab.
+        val sequenceToggle = TextView(this).apply {
+            text = if (getSharedPreferences("browser", MODE_PRIVATE).getBoolean("js_sequence_all_tabs", false)) "SEQ ON" else "SEQ OFF"
+            textSize = 10f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); setPadding(dp(8), dp(5), dp(8), dp(5))
+            background = rounded(if (getSharedPreferences("browser", MODE_PRIVATE).getBoolean("js_sequence_all_tabs", false)) Color.rgb(0, 155, 105) else navy2, 18)
+            elevation = dp(10).toFloat()
+            contentDescription = "Toggle running the selected script sequence in every tab"
+            setOnClickListener {
+                sequenceAllTabsEnabled = !getSharedPreferences("browser", MODE_PRIVATE).getBoolean("js_sequence_all_tabs", false)
+                getSharedPreferences("browser", MODE_PRIVATE).edit().putBoolean("js_sequence_all_tabs", sequenceAllTabsEnabled).apply()
+                text = if (sequenceAllTabsEnabled) "SEQ ON" else "SEQ OFF"
+                background = rounded(if (sequenceAllTabsEnabled) Color.rgb(0, 155, 105) else navy2, 18)
+                Toast.makeText(this@MainActivity, if (sequenceAllTabsEnabled) "Sequence mode ON: same script number runs in every tab" else "Sequence mode OFF: current tab only", Toast.LENGTH_SHORT).show()
+            }
+        }
+        addressRow.addView(sequenceToggle, LinearLayout.LayoutParams(dp(58).toInt(), dp(40).toInt()).apply {
+            leftMargin = dp(3).toInt()
+        })
         root.addView(addressRow)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
@@ -391,23 +410,6 @@ class MainActivity : Activity() {
             }
         }
         dockToggle?.let { dock.addView(it, LinearLayout.LayoutParams(dp(54), dp(54))) }
-        // Right-edge switch: run the selected script sequence across every tab.
-        val sequenceToggle = TextView(this).apply {
-            text = if (getSharedPreferences("browser", MODE_PRIVATE).getBoolean("js_sequence_all_tabs", false)) "SEQ ON" else "SEQ OFF"
-            textSize = 10f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-            setTextColor(Color.WHITE); setPadding(dp(8), dp(5), dp(8), dp(5))
-            background = rounded(if (getSharedPreferences("browser", MODE_PRIVATE).getBoolean("js_sequence_all_tabs", false)) Color.rgb(0, 155, 105) else navy2, 18)
-            elevation = dp(10).toFloat()
-            contentDescription = "Toggle running the selected script sequence in every tab"
-            setOnClickListener {
-                sequenceAllTabsEnabled = !getSharedPreferences("browser", MODE_PRIVATE).getBoolean("js_sequence_all_tabs", false)
-                getSharedPreferences("browser", MODE_PRIVATE).edit().putBoolean("js_sequence_all_tabs", sequenceAllTabsEnabled).apply()
-                text = if (sequenceAllTabsEnabled) "SEQ ON" else "SEQ OFF"
-                background = rounded(if (sequenceAllTabsEnabled) Color.rgb(0, 155, 105) else navy2, 18)
-                Toast.makeText(this@MainActivity, if (sequenceAllTabsEnabled) "Sequence mode ON: same script number runs in every tab" else "Sequence mode OFF: current tab only", Toast.LENGTH_SHORT).show()
-            }
-        }
-        webHost.addView(sequenceToggle, FrameLayout.LayoutParams(dp(62), dp(42), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(5) })
         webHost.addView(dock, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.BOTTOM).apply {
             rightMargin = dp(14)
             bottomMargin = dp(16)
