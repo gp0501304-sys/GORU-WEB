@@ -91,7 +91,7 @@ class MainActivity : Activity() {
     private var pendingAutoClickImport: ((List<TaskAction>) -> Unit)? = null
     private var nextId = 11
     private val defaultTabs = 10
-    private val maxTabs = 70
+    private val maxTabs = 60
     private lateinit var tabStrip: LinearLayout
     private lateinit var tabScroll: HorizontalScrollView
     private lateinit var tabNameLabel: TextView
@@ -296,7 +296,7 @@ class MainActivity : Activity() {
             textSize = 10f
             contentDescription = "Go to next tab"
         }, LinearLayout.LayoutParams(dp(57).toInt(), dp(34).toInt()).apply { rightMargin = dp(6) })
-        countLabel = label("10 / 70 TABS", 10, muted, true)
+        countLabel = label("10 / 60 TABS", 10, muted, true)
         tabHeading.addView(countLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
         tabHeading.addView(button("LIVE", true) { showLiveUsers() }.apply {
             textSize = 10f
