@@ -92,6 +92,7 @@ class MainActivity : Activity() {
     private var nextId = 11
     private val defaultTabs = 10
     private val maxTabs = 60
+    private var sequenceAllTabsEnabled = false
     private lateinit var tabStrip: LinearLayout
     private lateinit var tabScroll: HorizontalScrollView
     private lateinit var tabNameLabel: TextView
@@ -390,6 +391,23 @@ class MainActivity : Activity() {
             }
         }
         dockToggle?.let { dock.addView(it, LinearLayout.LayoutParams(dp(54), dp(54))) }
+        // Right-edge switch: run the selected script sequence across every tab.
+        val sequenceToggle = TextView(this).apply {
+            text = if (getSharedPreferences("browser", MODE_PRIVATE).getBoolean("js_sequence_all_tabs", false)) "SEQ ON" else "SEQ OFF"
+            textSize = 10f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); setPadding(dp(8), dp(5), dp(8), dp(5))
+            background = rounded(if (getSharedPreferences("browser", MODE_PRIVATE).getBoolean("js_sequence_all_tabs", false)) Color.rgb(0, 155, 105) else navy2, 18)
+            elevation = dp(10).toFloat()
+            contentDescription = "Toggle running the selected script sequence in every tab"
+            setOnClickListener {
+                sequenceAllTabsEnabled = !sequenceAllTabsEnabled
+                getSharedPreferences("browser", MODE_PRIVATE).edit().putBoolean("js_sequence_all_tabs", sequenceAllTabsEnabled).apply()
+                text = if (sequenceAllTabsEnabled) "SEQ ON" else "SEQ OFF"
+                background = rounded(if (sequenceAllTabsEnabled) Color.rgb(0, 155, 105) else navy2, 18)
+                Toast.makeText(this@MainActivity, if (sequenceAllTabsEnabled) "Sequence mode ON: same script number runs in every tab" else "Sequence mode OFF: current tab only", Toast.LENGTH_SHORT).show()
+            }
+        }
+        webHost.addView(sequenceToggle, FrameLayout.LayoutParams(dp(62), dp(42), Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = dp(5) })
         webHost.addView(dock, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.BOTTOM).apply {
             rightMargin = dp(14)
             bottomMargin = dp(16)
@@ -941,8 +959,24 @@ class MainActivity : Activity() {
                 .putBoolean("js_auto_" + t.id, t.jsAutoRun)
                 .putInt("js_selected_script_" + t.id, selectedIndex)
                 .apply()
-            t.web?.evaluateJavascript(selectedScript.code, null)
-            Toast.makeText(this, "Running: " + selectedScript.name, Toast.LENGTH_SHORT).show()
+            if (sequenceAllTabsEnabled || prefs.getBoolean("js_sequence_all_tabs", false)) {
+                // Each tab resolves the selected sequence number from its own script list.
+                var ran = 0
+                tabs.toList().forEach { targetTab ->
+                    val ownScripts = loadScripts(targetTab.id)
+                    val ownScript = ownScripts.getOrNull(selectedIndex)
+                    if (targetTab.jsEnabled && ownScript != null && ownScript.code.isNotBlank()) {
+                        saveScripts(targetTab.id, ownScripts.mapIndexed { index, script -> script.copy(enabled = index == selectedIndex) })
+                        prefs.edit().putInt("js_selected_script_" + targetTab.id, selectedIndex).apply()
+                        targetTab.web?.evaluateJavascript(ownScript.code, null)
+                        ran++
+                    }
+                }
+                Toast.makeText(this, "Sequence " + (selectedIndex + 1) + " ran in " + ran + " tab(s)", Toast.LENGTH_SHORT).show()
+            } else {
+                t.web?.evaluateJavascript(selectedScript.code, null)
+                Toast.makeText(this, "Running: " + selectedScript.name, Toast.LENGTH_SHORT).show()
+            }
             scriptDialog?.dismiss()
         }
 
