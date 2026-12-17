@@ -91,7 +91,7 @@ class MainActivity : Activity() {
     private var pendingAutoClickImport: ((List<TaskAction>) -> Unit)? = null
     private var nextId = 11
     private val defaultTabs = 10
-    private val maxTabs = 50
+    private val maxTabs = 100
     private lateinit var tabStrip: LinearLayout
     private lateinit var tabScroll: HorizontalScrollView
     private lateinit var tabNameLabel: TextView
@@ -296,7 +296,7 @@ class MainActivity : Activity() {
             textSize = 10f
             contentDescription = "Go to next tab"
         }, LinearLayout.LayoutParams(dp(57).toInt(), dp(34).toInt()).apply { rightMargin = dp(6) })
-        countLabel = label("10 / 40 TABS", 10, muted, true)
+        countLabel = label("10 / 100 TABS", 10, muted, true)
         tabHeading.addView(countLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
         tabHeading.addView(button("LIVE", true) { showLiveUsers() }.apply {
             textSize = 10f
@@ -579,11 +579,28 @@ class MainActivity : Activity() {
             return
         }
         val id = nextId++
-        val tab = BrowserTab(id, "whitetabs_profile_" + id, url = url)
         val previousTab = tabs.firstOrNull { it.id == activeId }
-        val previousFirstScript = previousTab?.let { loadScripts(it.id).firstOrNull() }
-        if (previousFirstScript != null) saveScripts(id, listOf(previousFirstScript.copy()))
-        else saveScripts(id, listOf(JsScript("Script 1", "", true)))
+        val tab = BrowserTab(
+            id,
+            "whitetabs_profile_" + id,
+            url = url,
+            jsEnabled = previousTab?.jsEnabled ?: true,
+            jsAutoRun = previousTab?.jsAutoRun ?: true
+        )
+        // Clone the complete JavaScript manager configuration from the tab being copied.
+        // Each new tab receives its own independent script list, so later edits do not
+        // change the source tab or any other tab.
+        val inheritedScripts = previousTab?.let { loadScripts(it.id).map { script -> script.copy() } }
+            ?: emptyList()
+        saveScripts(id, inheritedScripts)
+        val prefs = getSharedPreferences("browser", MODE_PRIVATE)
+        if (previousTab != null) {
+            prefs.edit()
+                .putBoolean("js_" + id, previousTab.jsEnabled)
+                .putBoolean("js_auto_" + id, previousTab.jsAutoRun)
+                .putBoolean("js_click_run_" + id, prefs.getBoolean("js_click_run_" + previousTab.id, true))
+                .apply()
+        }
         tabs.add(tab)
         createWeb(tab)
         activate(id)
