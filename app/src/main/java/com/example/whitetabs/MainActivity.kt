@@ -400,7 +400,7 @@ class MainActivity : Activity() {
             elevation = dp(10).toFloat()
             contentDescription = "Toggle running the selected script sequence in every tab"
             setOnClickListener {
-                sequenceAllTabsEnabled = !sequenceAllTabsEnabled
+                sequenceAllTabsEnabled = !getSharedPreferences("browser", MODE_PRIVATE).getBoolean("js_sequence_all_tabs", false)
                 getSharedPreferences("browser", MODE_PRIVATE).edit().putBoolean("js_sequence_all_tabs", sequenceAllTabsEnabled).apply()
                 text = if (sequenceAllTabsEnabled) "SEQ ON" else "SEQ OFF"
                 background = rounded(if (sequenceAllTabsEnabled) Color.rgb(0, 155, 105) else navy2, 18)
