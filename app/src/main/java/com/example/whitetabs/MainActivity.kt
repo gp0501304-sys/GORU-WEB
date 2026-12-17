@@ -1197,10 +1197,34 @@ class MainActivity : Activity() {
             }
             values.put(key, item)
         }
+        // Store an explicit, ordered browser-session snapshot as well as the full
+        // preferences map. This makes tab count/order and every tab's JS manager
+        // data unambiguous and independently restorable.
+        val tabCount = (all["count"] as? Int ?: 0).coerceIn(0, maxTabs)
+        val tabSnapshot = JSONArray()
+        for (index in 0 until tabCount) {
+            val id = all["id_" + index] as? Int ?: (index + 1)
+            val tab = JSONObject()
+                .put("id", id)
+                .put("profile", all["profile_" + index] as? String ?: "whitetabs_profile_" + id)
+                .put("url", all["url_" + index] as? String ?: "https://www.instagram.com/accounts/login/?mtn")
+                .put("jsEnabled", all["js_" + id] as? Boolean ?: true)
+                .put("jsAutoRun", all["js_auto_" + id] as? Boolean ?: true)
+                .put("clickRun", all["js_click_run_" + id] as? Boolean ?: true)
+            val scriptsRaw = all["scripts_" + id] as? String
+            val scripts = try { if (scriptsRaw.isNullOrBlank()) JSONArray() else JSONArray(scriptsRaw) }
+                catch (_: Exception) { JSONArray() }
+            tab.put("scripts", scripts)
+            tabSnapshot.put(tab)
+        }
         return JSONObject()
             .put("app", "GORU_WEB")
             .put("format", CLOUD_BACKUP_FORMAT)
             .put("createdAt", System.currentTimeMillis())
+            .put("tabSession", JSONObject()
+                .put("count", tabCount)
+                .put("active", all["active"] as? Int ?: (tabSnapshot.optJSONObject(0)?.optInt("id") ?: 1))
+                .put("tabs", tabSnapshot))
             .put("preferences", values)
             .toString(2)
     }
@@ -1265,6 +1289,25 @@ class MainActivity : Activity() {
                             for (i in 0 until array.length()) set.add(array.optString(i))
                             editor.putStringSet(key, set)
                         }
+                    }
+                }
+                // Prefer the explicit session snapshot when present. Older backups
+                // remain supported through their preferences-only tab data.
+                root.optJSONObject("tabSession")?.let { session ->
+                    val savedTabs = session.optJSONArray("tabs") ?: JSONArray()
+                    val count = savedTabs.length().coerceIn(0, maxTabs)
+                    editor.putInt("count", count)
+                    editor.putInt("active", session.optInt("active", savedTabs.optJSONObject(0)?.optInt("id") ?: 1))
+                    for (index in 0 until count) {
+                        val tab = savedTabs.getJSONObject(index)
+                        val id = tab.optInt("id", index + 1)
+                        editor.putInt("id_" + index, id)
+                        editor.putString("profile_" + index, tab.optString("profile", "whitetabs_profile_" + id))
+                        editor.putString("url_" + index, tab.optString("url", "https://www.instagram.com/accounts/login/?mtn"))
+                        editor.putBoolean("js_" + id, tab.optBoolean("jsEnabled", true))
+                        editor.putBoolean("js_auto_" + id, tab.optBoolean("jsAutoRun", true))
+                        editor.putBoolean("js_click_run_" + id, tab.optBoolean("clickRun", true))
+                        editor.putString("scripts_" + id, (tab.optJSONArray("scripts") ?: JSONArray()).toString())
                     }
                 }
                 prefs.getString(CLOUD_BACKUP_URI_KEY, null)?.let {
