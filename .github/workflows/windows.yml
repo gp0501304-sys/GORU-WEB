@@ -42,3 +42,5 @@ jobs:
           if-no-files-found: error
 
 # Rebuild after fixing the Windows AutoClicker source.
+
+# Trigger installer rebuild after source correction.
