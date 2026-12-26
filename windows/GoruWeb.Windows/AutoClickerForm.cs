@@ -20,7 +20,8 @@ internal sealed class AutoClickerForm : Form
     private readonly CheckBox repeat = new();
     private readonly Label stateLabel = new();
     private readonly Button startButton = new();
-    private CancellationTokenSource? runToken;\n    private readonly NotifyIcon trayIcon;
+    private CancellationTokenSource? runToken;
+    private readonly NotifyIcon trayIcon = new();
 
     private static readonly Color Back = Color.FromArgb(14, 19, 30);
     private static readonly Color Surface = Color.FromArgb(25, 34, 50);
@@ -42,7 +43,8 @@ internal sealed class AutoClickerForm : Form
         TopMost = true;
         BuildUi();
         RefreshPoints();
-        FormClosing += (_, _) => { StopClicking(); trayIcon.Visible = false; trayIcon.Dispose(); };\n        KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) StopClicking(); };
+        FormClosing += (_, _) => { StopClicking(); trayIcon.Visible = false; trayIcon.Dispose(); };
+        KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) StopClicking(); };
     }
 
     private void BuildUi()
