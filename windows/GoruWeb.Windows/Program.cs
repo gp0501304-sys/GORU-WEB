@@ -126,6 +126,8 @@ internal sealed class BrowserForm : Form
         AddButton(toolbar, "→", (_, _) => CurrentBrowser()?.GoForward());
         AddButton(toolbar, "↻", (_, _) => CurrentBrowser()?.Reload());
         AddButton(toolbar, "⌂", (_, _) => NavigateCurrent(InstagramLogin));
+        AddButton(toolbar, "‹ PREV TAB", (_, _) => SelectRelativeTab(-1));
+        AddButton(toolbar, "NEXT TAB ›", (_, _) => SelectRelativeTab(1));
         AddButton(toolbar, "+ NEW TAB", async (_, _) => await AddTabAsync(new TabState()));
         AddButton(toolbar, "SCRIPTS", (_, _) => OpenScriptManager());
         AddButton(toolbar, "CSS", (_, _) => OpenCssManager());
@@ -154,11 +156,31 @@ internal sealed class BrowserForm : Form
             path.CloseFigure();
             e.Graphics.FillPath(brush, path);
             e.Graphics.DrawPath(border, path);
-            TextRenderer.DrawText(e.Graphics, tabs.TabPages[e.Index].Text, new Font("Segoe UI Semibold", 9F), r, selected ? Gold : TextColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+
+            var labelRect = new Rectangle(r.X + 7, r.Y, r.Width - 34, r.Height);
+            TextRenderer.DrawText(e.Graphics, $"TAB {e.Index + 1}", new Font("Segoe UI Semibold", 9F), labelRect, selected ? Gold : TextColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+            var closeRect = new Rectangle(r.Right - 25, r.Y + 5, 19, 19);
+            using var closeBrush = new SolidBrush(selected ? Color.FromArgb(100, 82, 48) : Color.FromArgb(43, 53, 70));
+            e.Graphics.FillEllipse(closeBrush, closeRect);
+            TextRenderer.DrawText(e.Graphics, "×", new Font("Segoe UI Semibold", 11F), closeRect, selected ? Color.White : Gold, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        };
+        tabs.MouseDown += async (_, e) =>
+        {
+            if (e.Button != MouseButtons.Left) return;
+            for (var i = 0; i < tabs.TabPages.Count; i++)
+            {
+                var rect = tabs.GetTabRect(i);
+                var closeRect = new Rectangle(rect.Right - 29, rect.Top + 5, 22, 22);
+                if (closeRect.Contains(e.Location))
+                {
+                    await CloseTabAsync(tabs.TabPages[i]);
+                    return;
+                }
+            }
         };
         tabs.BackColor = WindowColor;
         tabs.ForeColor = TextColor;
-        tabs.SelectedIndexChanged += (_, _) => SaveState();
+        tabs.SelectedIndexChanged += (_, _) => { tabs.Invalidate(); SaveState(); };
         status.BackColor = PanelColor;
         status.ForeColor = Gold;
 
@@ -188,6 +210,7 @@ internal sealed class BrowserForm : Form
         var view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.White };
         page.Controls.Add(view);
         tabs.TabPages.Add(page);
+        UpdateTabLabels();
         if (select) tabs.SelectedTab = page;
         status.Text = "Starting isolated browser profile…";
 
@@ -202,7 +225,7 @@ internal sealed class BrowserForm : Form
             view.CoreWebView2.DocumentTitleChanged += (_, _) =>
             {
                 state.Title = view.CoreWebView2.DocumentTitle;
-                page.Text = string.IsNullOrWhiteSpace(state.Title) ? "New Tab" : state.Title[..Math.Min(22, state.Title.Length)];
+                UpdateTabLabels();
                 SaveState();
             };
             view.CoreWebView2.SourceChanged += (_, _) =>
@@ -228,12 +251,45 @@ internal sealed class BrowserForm : Form
         SaveState();
     }
 
+    private void UpdateTabLabels()
+    {
+        for (var i = 0; i < tabs.TabPages.Count; i++)
+            tabs.TabPages[i].Text = $"TAB {i + 1}";
+        tabs.Invalidate();
+    }
+
+    private void SelectRelativeTab(int offset)
+    {
+        if (tabs.TabPages.Count < 2) return;
+        var next = (tabs.SelectedIndex + offset + tabs.TabPages.Count) % tabs.TabPages.Count;
+        tabs.SelectedIndex = next;
+    }
+
+    private async Task CloseTabAsync(TabPage page)
+    {
+        if (!tabs.TabPages.Contains(page)) return;
+        if (tabs.TabPages.Count == 1)
+        {
+            status.Text = "At least one tab must remain open";
+            return;
+        }
+
+        var wasSelected = tabs.SelectedTab == page;
+        tabs.TabPages.Remove(page);
+        page.Dispose();
+        UpdateTabLabels();
+        if (wasSelected && tabs.TabPages.Count > 0)
+            tabs.SelectedIndex = Math.Min(tabs.SelectedIndex, tabs.TabPages.Count - 1);
+        SaveState();
+        await Task.CompletedTask;
+    }
+
     private ContextMenuStrip CreateTabMenu(TabPage page, WebView2 view)
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add("Reload tab", null, (_, _) => view.Reload());
         menu.Items.Add("Clear this tab data", null, async (_, _) => await ClearTabDataAsync(page, view));
-        menu.Items.Add("Close tab", null, (_, _) => { if (tabs.TabPages.Count > 1) { tabs.TabPages.Remove(page); page.Dispose(); SaveState(); } });
+        menu.Items.Add("Close tab", null, async (_, _) => await CloseTabAsync(page));
         return menu;
     }
 
