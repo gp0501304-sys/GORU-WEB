@@ -22,6 +22,10 @@ internal sealed class TabState
     public string Title { get; set; } = "Instagram";
     public List<BrowserScript> Scripts { get; set; } = new();
     public string CustomCss { get; set; } = "";
+    public List<InstagramSavedAccount> InstagramAccounts { get; set; } = new();
+    public string SelectedInstagramAccountId { get; set; } = "";
+    public bool AutoLoginEnabled { get; set; }
+    public bool AutoVerificationSmsEnabled { get; set; }
 }
 
 internal sealed class BrowserScript
@@ -133,6 +137,7 @@ internal sealed class BrowserForm : Form
         AddButton(toolbar, "CSS", (_, _) => OpenCssManager());
         AddButton(toolbar, "TOOLS", (_, _) => OpenToolsMenu());
         AddButton(toolbar, "✦ AUTOCLICKER", (_, _) => OpenAutoClicker());
+        AddButton(toolbar, "IG ACCOUNTS", (_, _) => OpenInstagramAccounts());
         AddButton(toolbar, "PRIVACY", (_, _) => OpenPrivacyMenu());
         AddButton(toolbar, "BOOKMARK", (_, _) => AddBookmark());
         AddButton(toolbar, "⋮", (_, _) => OpenMainMenu());
@@ -238,6 +243,7 @@ internal sealed class BrowserForm : Form
             {
                 status.Text = e.IsSuccess ? "Ready  •  " + page.Text : "Page load error: " + e.WebErrorStatus;
                 await ApplyPageCustomizationsAsync(view, state);
+                await InstagramAutoLogin.ApplyAsync(view.CoreWebView2, state);
                 SaveState();
             };
             view.CoreWebView2.Navigate(string.IsNullOrWhiteSpace(state.Url) ? InstagramLogin : state.Url);
@@ -452,6 +458,16 @@ internal sealed class BrowserForm : Form
             status.Text = "Backup created";
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, "Backup failed"); }
+    }
+
+    private void OpenInstagramAccounts()
+    {
+        var state = CurrentState();
+        if (state == null) return;
+        using var form = new InstagramAccountManagerForm(state, SaveState);
+        form.ShowDialog(this);
+        SaveState();
+        CurrentBrowser()?.Reload();
     }
 
     private void OpenAutoClicker()
