@@ -40,3 +40,5 @@ jobs:
           name: GORU-WEB-Windows-Installer
           path: dist/GORU-WEB-Setup.exe
           if-no-files-found: error
+
+# Rebuild after fixing the Windows AutoClicker source.
