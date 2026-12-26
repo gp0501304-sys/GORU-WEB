@@ -130,11 +130,25 @@ internal sealed class BrowserForm : Form
         AddButton(toolbar, "SCRIPTS", (_, _) => OpenScriptManager());
         AddButton(toolbar, "CSS", (_, _) => OpenCssManager());
         AddButton(toolbar, "TOOLS", (_, _) => OpenToolsMenu());
+        AddButton(toolbar, "✦ AUTOCLICKER", (_, _) => OpenAutoClicker());
         AddButton(toolbar, "PRIVACY", (_, _) => OpenPrivacyMenu());
         AddButton(toolbar, "BOOKMARK", (_, _) => AddBookmark());
         AddButton(toolbar, "⋮", (_, _) => OpenMainMenu());
 
-        tabs.DrawMode = TabDrawMode.Normal;
+        tabs.DrawMode = TabDrawMode.OwnerDrawFixed;
+        tabs.ItemSize = new Size(170, 34);
+        tabs.SizeMode = TabSizeMode.Fixed;
+        tabs.DrawItem += (_, e) =>
+        {
+            var selected = e.Index == tabs.SelectedIndex;
+            using var brush = new SolidBrush(selected ? Color.FromArgb(53, 45, 31) : PanelColor);
+            using var border = new Pen(selected ? Gold : Color.FromArgb(49, 62, 82), selected ? 2 : 1);
+            var r = Rectangle.Inflate(e.Bounds, -3, -3);
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            e.Graphics.FillRoundedRectangle(brush, r, 8);
+            e.Graphics.DrawRoundedRectangle(border, r, 8);
+            TextRenderer.DrawText(e.Graphics, tabs.TabPages[e.Index].Text, new Font("Segoe UI Semibold", 9F), r, selected ? Gold : TextColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        };
         tabs.BackColor = WindowColor;
         tabs.ForeColor = TextColor;
         tabs.SelectedIndexChanged += (_, _) => SaveState();
@@ -149,8 +163,10 @@ internal sealed class BrowserForm : Form
 
     private static void AddButton(Control parent, string text, EventHandler click)
     {
-        var b = new Button { Text = text, AutoSize = true, Height = 32, FlatStyle = FlatStyle.Flat, BackColor = ButtonColor, ForeColor = Gold, Font = new Font("Segoe UI Semibold", 8.5F), Margin = new Padding(3, 0, 4, 0), Padding = new Padding(8, 0, 8, 0) };
-        b.FlatAppearance.BorderColor = Color.FromArgb(61, 73, 95);
+        var b = new Button { Text = text, AutoSize = true, Height = 34, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(34, 44, 62), ForeColor = Gold, Font = new Font("Segoe UI Semibold", 8.5F), Margin = new Padding(4, 1, 5, 1), Padding = new Padding(9, 0, 9, 0), Cursor = Cursors.Hand };
+        b.FlatAppearance.BorderColor = Color.FromArgb(104, 87, 53);
+        b.FlatAppearance.MouseOverBackColor = Color.FromArgb(58, 49, 34);
+        b.FlatAppearance.MouseDownBackColor = Color.FromArgb(79, 62, 37);
         b.Click += click;
         parent.Controls.Add(b);
     }
@@ -270,6 +286,7 @@ internal sealed class BrowserForm : Form
         menu.Items.Add("Floating Notes", null, (_, _) => OpenPersistentEditor("NOTES", () => appState.Notes, v => appState.Notes = v));
         menu.Items.Add("Floating Excel / CSV", null, (_, _) => OpenPersistentEditor("EXCEL DATA  •  CSV", () => appState.ExcelData, v => appState.ExcelData = v));
         menu.Items.Add("Contacts", null, (_, _) => OpenPersistentEditor("CONTACTS", () => appState.Contacts, v => appState.Contacts = v));
+        menu.Items.Add("✦ AutoClicker", null, (_, _) => OpenAutoClicker());
         menu.Items.Add("Click Manager", null, (_, _) => OpenClickManager());
         menu.Show(Cursor.Position);
     }
@@ -376,7 +393,7 @@ internal sealed class BrowserForm : Form
 
     private Form ToolForm(string title, int width, int height)
     {
-        var form = new Form { Text = title, Size = new Size(width, height), StartPosition = FormStartPosition.CenterParent, BackColor = WindowColor, ForeColor = TextColor, MinimumSize = new Size(420, 240) };
+        var form = new Form { Text = title, Size = new Size(width, height), StartPosition = FormStartPosition.CenterParent, BackColor = WindowColor, ForeColor = TextColor, MinimumSize = new Size(420, 240), Font = new Font("Segoe UI", 9F) };
         return form;
     }
 }
