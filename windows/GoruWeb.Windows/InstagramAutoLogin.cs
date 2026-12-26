@@ -69,6 +69,7 @@ internal sealed class InstagramAccountManagerForm : Form
         panel.Controls.Add(autoLogin);
 
         var actions = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 48, FlowDirection = FlowDirection.LeftToRight };
+        AddAction(actions, "NEW ACCOUNT", () => { accounts.ClearSelected(); username.Clear(); password.Clear(); state.SelectedInstagramAccountId = ""; });
         AddAction(actions, "ADD / UPDATE", SaveAccount);
         AddAction(actions, "DELETE", DeleteAccount);
         AddAction(actions, "SAVE SETTINGS", () => { SaveSelected(); state.AutoLoginEnabled = autoLogin.Checked; state.AutoVerificationSmsEnabled = autoSms.Checked; saveState(); });
