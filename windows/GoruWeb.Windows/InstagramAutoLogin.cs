@@ -129,7 +129,7 @@ internal sealed class InstagramAccountManagerForm : Form
             return;
         }
         InstagramSavedAccount item;
-        if (accounts.SelectedIndex >= 0 && accounts.SelectedIndex < state.InstagramAccounts.Count)
+        if (accounts.SelectedIndex >= 0 && accounts.SelectedIndex < state.InstagramAccounts.Count && string.Equals(state.InstagramAccounts[accounts.SelectedIndex].Username, username.Text.Trim(), StringComparison.OrdinalIgnoreCase))
             item = state.InstagramAccounts[accounts.SelectedIndex];
         else
         {
