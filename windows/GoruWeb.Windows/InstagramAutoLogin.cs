@@ -104,7 +104,6 @@ internal sealed class InstagramAccountManagerForm : Form
 
     private void LoadSelected()
     {
-        SaveSelected();
         if (accounts.SelectedIndex < 0 || accounts.SelectedIndex >= state.InstagramAccounts.Count) return;
         var item = state.InstagramAccounts[accounts.SelectedIndex];
         state.SelectedInstagramAccountId = item.Id;
