@@ -454,6 +454,12 @@ internal sealed class BrowserForm : Form
         catch (Exception ex) { MessageBox.Show(ex.Message, "Backup failed"); }
     }
 
+    private void OpenAutoClicker()
+    {
+        var form = new AutoClickerForm(dataRoot);
+        form.Show(this);
+    }
+
     private Form ToolForm(string title, int width, int height)
     {
         var form = new Form { Text = title, Size = new Size(width, height), StartPosition = FormStartPosition.CenterParent, BackColor = WindowColor, ForeColor = TextColor, MinimumSize = new Size(420, 240), Font = new Font("Segoe UI", 9F) };
