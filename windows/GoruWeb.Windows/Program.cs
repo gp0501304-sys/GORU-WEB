@@ -145,8 +145,15 @@ internal sealed class BrowserForm : Form
             using var border = new Pen(selected ? Gold : Color.FromArgb(49, 62, 82), selected ? 2 : 1);
             var r = Rectangle.Inflate(e.Bounds, -3, -3);
             e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            e.Graphics.FillRoundedRectangle(brush, r, 8);
-            e.Graphics.DrawRoundedRectangle(border, r, 8);
+            using var path = new System.Drawing.Drawing2D.GraphicsPath();
+            const int d = 16;
+            path.AddArc(r.X, r.Y, d, d, 180, 90);
+            path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            e.Graphics.FillPath(brush, path);
+            e.Graphics.DrawPath(border, path);
             TextRenderer.DrawText(e.Graphics, tabs.TabPages[e.Index].Text, new Font("Segoe UI Semibold", 9F), r, selected ? Gold : TextColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         };
         tabs.BackColor = WindowColor;
