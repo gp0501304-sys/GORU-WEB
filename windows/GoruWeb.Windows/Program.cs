@@ -1,7 +1,7 @@
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using System.Drawing;
-using System.Text;
+using System.Text.Json;
 
 namespace GoruWeb.Windows;
 
@@ -15,207 +15,368 @@ internal static class Program
     }
 }
 
+internal sealed class TabState
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N");
+    public string Url { get; set; } = "https://www.instagram.com/accounts/login/";
+    public string Title { get; set; } = "Instagram";
+    public List<BrowserScript> Scripts { get; set; } = new();
+    public string CustomCss { get; set; } = "";
+}
+
+internal sealed class BrowserScript
+{
+    public string Name { get; set; } = "New script";
+    public string Code { get; set; } = "";
+    public bool Enabled { get; set; } = true;
+    public bool AutoRun { get; set; }
+}
+
+internal sealed class AppState
+{
+    public List<TabState> Tabs { get; set; } = new();
+    public int SelectedTab { get; set; }
+    public string Notes { get; set; } = "";
+    public string ExcelData { get; set; } = "";
+    public string Contacts { get; set; } = "";
+    public List<string> Bookmarks { get; set; } = new();
+}
+
 internal sealed class BrowserForm : Form
 {
-    private const int MaxTabs = 100;
+    private const string InstagramLogin = "https://www.instagram.com/accounts/login/";
+    private readonly string dataRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GORU WEB");
+    private readonly string profileRoot;
+    private readonly string stateFile;
     private readonly TabControl tabs = new() { Dock = DockStyle.Fill, HotTrack = true };
-    private readonly TextBox address = new() { Dock = DockStyle.Fill, Font = new Font("Segoe UI", 10) };
-    private readonly Label status = new() { Dock = DockStyle.Bottom, Height = 22, Text = "Ready", ForeColor = Color.DimGray };
-    private readonly string profileRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GORU WEB", "Profiles");
-    private int nextProfile = 1;
+    private readonly Label status = new() { Dock = DockStyle.Bottom, Height = 24, Text = "Ready", TextAlign = ContentAlignment.MiddleLeft };
+    private readonly AppState appState;
+    private bool closing;
+
+    private static readonly Color WindowColor = Color.FromArgb(15, 19, 29);
+    private static readonly Color PanelColor = Color.FromArgb(25, 32, 46);
+    private static readonly Color ButtonColor = Color.FromArgb(39, 49, 68);
+    private static readonly Color Gold = Color.FromArgb(226, 183, 91);
+    private static readonly Color TextColor = Color.FromArgb(235, 239, 247);
 
     public BrowserForm()
     {
+        profileRoot = Path.Combine(dataRoot, "Profiles");
+        stateFile = Path.Combine(dataRoot, "session.json");
+        Directory.CreateDirectory(profileRoot);
+        appState = LoadState();
+
         Text = "GORU WEB";
         MinimumSize = new Size(900, 600);
-        Size = new Size(1280, 820);
+        Size = new Size(1380, 900);
         StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Color.FromArgb(246, 248, 252);
+        BackColor = WindowColor;
+        ForeColor = TextColor;
+        Font = new Font("Segoe UI", 9F);
+        BuildInterface();
 
-        var toolbar = new FlowLayoutPanel
+        Shown += async (_, _) =>
         {
-            Dock = DockStyle.Top, Height = 48, Padding = new Padding(8, 7, 8, 5),
-            WrapContents = false, BackColor = Color.White
+            var saved = appState.Tabs.Count > 0 ? appState.Tabs.ToList() : new List<TabState> { new() };
+            foreach (var tab in saved) await AddTabAsync(tab, false);
+            if (tabs.TabPages.Count == 0) await AddTabAsync(new TabState(), false);
+            tabs.SelectedIndex = Math.Clamp(appState.SelectedTab, 0, tabs.TabPages.Count - 1);
+            SaveState();
         };
+        FormClosing += (_, _) => { closing = true; SaveState(); };
+    }
+
+    private AppState LoadState()
+    {
+        try
+        {
+            if (File.Exists(stateFile))
+                return JsonSerializer.Deserialize<AppState>(File.ReadAllText(stateFile)) ?? new AppState();
+        }
+        catch { }
+        return new AppState();
+    }
+
+    private void SaveState()
+    {
+        if (closing || !Directory.Exists(dataRoot)) { }
+        try
+        {
+            appState.Tabs = tabs.TabPages.Cast<TabPage>()
+                .Select(p => p.Tag as TabState)
+                .Where(s => s != null).Cast<TabState>().ToList();
+            appState.SelectedTab = Math.Max(0, tabs.SelectedIndex);
+            Directory.CreateDirectory(dataRoot);
+            var temp = stateFile + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(appState, new JsonSerializerOptions { WriteIndented = true }));
+            File.Copy(temp, stateFile, true);
+            File.Delete(temp);
+        }
+        catch (Exception ex) { status.Text = "Auto-save warning: " + ex.Message; }
+    }
+
+    private void BuildInterface()
+    {
+        var header = new Panel { Dock = DockStyle.Top, Height = 54, BackColor = PanelColor, Padding = new Padding(12, 8, 12, 6) };
+        var brand = new Label { Text = "◆  GORU WEB", AutoSize = true, ForeColor = Gold, Font = new Font("Segoe UI Semibold", 15F), Location = new Point(12, 13) };
+        header.Controls.Add(brand);
+
+        var toolbar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 48, WrapContents = false, BackColor = WindowColor, Padding = new Padding(8, 7, 8, 4) };
         AddButton(toolbar, "←", (_, _) => CurrentBrowser()?.GoBack());
         AddButton(toolbar, "→", (_, _) => CurrentBrowser()?.GoForward());
-        AddButton(toolbar, "⟳", (_, _) => CurrentBrowser()?.Reload());
-        AddButton(toolbar, "+ New tab", (_, _) => _ = AddTabAsync());
-        AddButton(toolbar, "Clear Tab Data", async (_, _) => await ClearCurrentTabDataAsync());
-        AddButton(toolbar, "Clear All Tab Data", async (_, _) => await ClearAllTabDataAsync());
-        AddButton(toolbar, "Go", (_, _) => NavigateAddress());
-        address.Width = 600;
-        address.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { NavigateAddress(); e.SuppressKeyPress = true; } };
-        toolbar.Controls.Add(address);
+        AddButton(toolbar, "↻", (_, _) => CurrentBrowser()?.Reload());
+        AddButton(toolbar, "⌂", (_, _) => NavigateCurrent(InstagramLogin));
+        AddButton(toolbar, "+ NEW TAB", async (_, _) => await AddTabAsync(new TabState()));
+        AddButton(toolbar, "SCRIPTS", (_, _) => OpenScriptManager());
+        AddButton(toolbar, "CSS", (_, _) => OpenCssManager());
+        AddButton(toolbar, "TOOLS", (_, _) => OpenToolsMenu());
+        AddButton(toolbar, "PRIVACY", (_, _) => OpenPrivacyMenu());
+        AddButton(toolbar, "BOOKMARK", (_, _) => AddBookmark());
+        AddButton(toolbar, "⋮", (_, _) => OpenMainMenu());
+
+        tabs.DrawMode = TabDrawMode.Normal;
+        tabs.BackColor = WindowColor;
+        tabs.ForeColor = TextColor;
+        tabs.SelectedIndexChanged += (_, _) => SaveState();
+        status.BackColor = PanelColor;
+        status.ForeColor = Gold;
 
         Controls.Add(tabs);
         Controls.Add(status);
         Controls.Add(toolbar);
-        tabs.SelectedIndexChanged += (_, _) => UpdateAddress();
-        Shown += async (_, _) => await AddTabAsync("https://www.google.com");
+        Controls.Add(header);
     }
 
     private static void AddButton(Control parent, string text, EventHandler click)
     {
-        var button = new Button
-        {
-            Text = text, AutoSize = true, Height = 32, FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(238, 243, 252), ForeColor = Color.FromArgb(30, 50, 85),
-            Margin = new Padding(3, 0, 5, 0), Padding = new Padding(8, 0, 8, 0)
-        };
-        button.FlatAppearance.BorderSize = 0;
-        button.Click += click;
-        parent.Controls.Add(button);
+        var b = new Button { Text = text, AutoSize = true, Height = 32, FlatStyle = FlatStyle.Flat, BackColor = ButtonColor, ForeColor = Gold, Font = new Font("Segoe UI Semibold", 8.5F), Margin = new Padding(3, 0, 4, 0), Padding = new Padding(8, 0, 8, 0) };
+        b.FlatAppearance.BorderColor = Color.FromArgb(61, 73, 95);
+        b.Click += click;
+        parent.Controls.Add(b);
     }
 
     private WebView2? CurrentBrowser() => tabs.SelectedTab?.Controls.OfType<WebView2>().FirstOrDefault();
+    private TabState? CurrentState() => tabs.SelectedTab?.Tag as TabState;
+    private void NavigateCurrent(string url) { if (CurrentBrowser()?.CoreWebView2 is { } core) core.Navigate(url); }
 
-    private async Task AddTabAsync(string? initialUrl = null)
+    private async Task AddTabAsync(TabState state, bool select = true)
     {
-        if (tabs.TabPages.Count >= MaxTabs)
-        {
-            MessageBox.Show($"GORU WEB supports up to {MaxTabs} open tabs.", "Tab limit", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
-        }
-
-        var slot = nextProfile++;
-        var page = new TabPage("New tab") { BackColor = Color.White, Tag = slot };
-        var view = new WebView2 { Dock = DockStyle.Fill };
-        var tabMenu = new ContextMenuStrip();
-        var clearThisTab = new ToolStripMenuItem("Clear This Tab Data");
-        clearThisTab.Click += async (_, _) => await ClearTabDataAsync(page, view);
-        tabMenu.Items.Add(clearThisTab);
-        page.ContextMenuStrip = tabMenu;
+        var page = new TabPage("Loading…") { BackColor = WindowColor, Tag = state };
+        var view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.White };
         page.Controls.Add(view);
         tabs.TabPages.Add(page);
-        tabs.SelectedTab = page;
-        status.Text = "Starting Chromium engine…";
+        if (select) tabs.SelectedTab = page;
+        status.Text = "Starting isolated browser profile…";
 
         try
         {
-            Directory.CreateDirectory(profileRoot);
-            var userData = Path.Combine(profileRoot, $"Tab-{slot:00}");
+            var userData = Path.Combine(profileRoot, state.Id);
+            Directory.CreateDirectory(userData);
             var environment = await CoreWebView2Environment.CreateAsync(null, userData);
             await view.EnsureCoreWebView2Async(environment);
+            view.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
+            view.CoreWebView2.Settings.IsStatusBarEnabled = false;
             view.CoreWebView2.DocumentTitleChanged += (_, _) =>
             {
-                var title = view.CoreWebView2.DocumentTitle;
-                page.Text = string.IsNullOrWhiteSpace(title) ? "New tab" : title;
-                if (page.Text.Length > 24) page.Text = page.Text[..24] + "…";
+                state.Title = view.CoreWebView2.DocumentTitle;
+                page.Text = string.IsNullOrWhiteSpace(state.Title) ? "New Tab" : state.Title[..Math.Min(22, state.Title.Length)];
+                SaveState();
             };
             view.CoreWebView2.SourceChanged += (_, _) =>
             {
-                if (tabs.SelectedTab == page) UpdateAddress();
+                state.Url = view.Source?.ToString() ?? state.Url;
+                SaveState();
             };
-            view.NavigationStarting += (_, _) => status.Text = "Loading…";
-            view.NavigationCompleted += (_, e) => status.Text = e.IsSuccess ? "Done" : $"Navigation: {e.WebErrorStatus}";
-            view.CoreWebView2.Navigate(NormalizeUrl(initialUrl ?? "https://www.google.com"));
-            address.Text = initialUrl ?? "https://www.google.com";
+            view.NavigationStarting += (_, _) => status.Text = "Loading " + page.Text;
+            view.NavigationCompleted += async (_, e) =>
+            {
+                status.Text = e.IsSuccess ? "Ready  •  " + page.Text : "Page load error: " + e.WebErrorStatus;
+                await ApplyPageCustomizationsAsync(view, state);
+                SaveState();
+            };
+            view.CoreWebView2.Navigate(string.IsNullOrWhiteSpace(state.Url) ? InstagramLogin : state.Url);
+            page.ContextMenuStrip = CreateTabMenu(page, view);
         }
         catch (Exception ex)
         {
-            status.Text = "Browser engine could not start";
-            MessageBox.Show("Unable to initialize the Chromium browser component. Make sure Microsoft Edge WebView2 Runtime is installed.\n\n" + ex.Message,
-                "GORU WEB", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            status.Text = "WebView2 initialization failed";
+            MessageBox.Show("GORU WEB could not start its Chromium engine. Install Microsoft Edge WebView2 Runtime and reopen the app.\n\n" + ex.Message, "GORU WEB", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
+        SaveState();
     }
 
-    private async Task ClearCurrentTabDataAsync()
+    private ContextMenuStrip CreateTabMenu(TabPage page, WebView2 view)
     {
-        var page = tabs.SelectedTab;
-        var browser = CurrentBrowser();
-        if (page is null || browser is null) return;
-        await ClearTabDataAsync(page, browser);
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Reload tab", null, (_, _) => view.Reload());
+        menu.Items.Add("Clear this tab data", null, async (_, _) => await ClearTabDataAsync(page, view));
+        menu.Items.Add("Close tab", null, (_, _) => { if (tabs.TabPages.Count > 1) { tabs.TabPages.Remove(page); page.Dispose(); SaveState(); } });
+        return menu;
+    }
+
+    private async Task ApplyPageCustomizationsAsync(WebView2 view, TabState state)
+    {
+        try
+        {
+            foreach (var script in state.Scripts.Where(s => s.Enabled && s.AutoRun && !string.IsNullOrWhiteSpace(s.Code)))
+                await view.CoreWebView2.ExecuteScriptAsync(script.Code);
+            if (!string.IsNullOrWhiteSpace(state.CustomCss))
+            {
+                var css = JsonSerializer.Serialize(state.CustomCss);
+                await view.CoreWebView2.ExecuteScriptAsync($"(()=>{{let s=document.getElementById('goru-custom-css');if(!s){{s=document.createElement('style');s.id='goru-custom-css';document.head.appendChild(s)}}s.textContent={css}}})()");
+            }
+        }
+        catch { }
+    }
+
+    private void OpenScriptManager()
+    {
+        var state = CurrentState(); var view = CurrentBrowser();
+        if (state == null || view?.CoreWebView2 == null) return;
+        using var form = ToolForm("PER-TAB JAVASCRIPT MANAGER", 820, 580);
+        var list = new ListBox { Dock = DockStyle.Left, Width = 190, BackColor = PanelColor, ForeColor = TextColor };
+        var editor = new TextBox { Multiline = true, ScrollBars = ScrollBars.Both, AcceptsTab = true, Dock = DockStyle.Fill, BackColor = Color.FromArgb(12, 16, 25), ForeColor = TextColor, Font = new Font("Consolas", 10) };
+        var enabled = new CheckBox { Text = "Enabled", Checked = true, ForeColor = Gold, AutoSize = true };
+        var autorun = new CheckBox { Text = "Auto-run after page load", ForeColor = Gold, AutoSize = true };
+        var bottom = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, BackColor = PanelColor };
+        BrowserScript? selected = null;
+        void RefreshList() { list.Items.Clear(); foreach (var s in state.Scripts) list.Items.Add(s.Name); }
+        void LoadSelected() { if (selected == null) return; editor.Text = selected.Code; enabled.Checked = selected.Enabled; autorun.Checked = selected.AutoRun; }
+        list.SelectedIndexChanged += (_, _) => { if (selected != null) { selected.Code = editor.Text; selected.Enabled = enabled.Checked; selected.AutoRun = autorun.Checked; } selected = list.SelectedIndex >= 0 ? state.Scripts[list.SelectedIndex] : null; LoadSelected(); };
+        AddButton(bottom, "ADD SCRIPT", (_, _) => { selected = new BrowserScript { Name = "Script " + (state.Scripts.Count + 1) }; state.Scripts.Add(selected); RefreshList(); list.SelectedIndex = state.Scripts.Count - 1; });
+        AddButton(bottom, "DELETE", (_, _) => { if (list.SelectedIndex >= 0) { state.Scripts.RemoveAt(list.SelectedIndex); selected = null; RefreshList(); editor.Clear(); SaveState(); } });
+        AddButton(bottom, "SAVE", (_, _) => { if (selected != null) { selected.Code = editor.Text; selected.Enabled = enabled.Checked; selected.AutoRun = autorun.Checked; } SaveState(); status.Text = "Scripts saved locally"; });
+        AddButton(bottom, "RUN NOW", async (_, _) => { if (selected != null) { selected.Code = editor.Text; await view.CoreWebView2.ExecuteScriptAsync(selected.Code); status.Text = "Script executed"; } });
+        var options = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 34, BackColor = PanelColor }; options.Controls.Add(enabled); options.Controls.Add(autorun);
+        form.Controls.Add(editor); form.Controls.Add(list); form.Controls.Add(options); form.Controls.Add(bottom);
+        RefreshList(); if (state.Scripts.Count > 0) list.SelectedIndex = 0; form.ShowDialog(this);
+        if (selected != null) { selected.Code = editor.Text; selected.Enabled = enabled.Checked; selected.AutoRun = autorun.Checked; } SaveState();
+    }
+
+    private void OpenCssManager()
+    {
+        var state = CurrentState(); var view = CurrentBrowser(); if (state == null || view?.CoreWebView2 == null) return;
+        using var form = ToolForm("CUSTOM CSS MANAGER", 760, 520);
+        var editor = new TextBox { Multiline = true, AcceptsTab = true, ScrollBars = ScrollBars.Both, Dock = DockStyle.Fill, Font = new Font("Consolas", 10), BackColor = Color.FromArgb(12, 16, 25), ForeColor = TextColor, Text = state.CustomCss };
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 42, BackColor = PanelColor };
+        AddButton(bar, "SAVE CSS", async (_, _) => { state.CustomCss = editor.Text; SaveState(); await ApplyPageCustomizationsAsync(view, state); status.Text = "Custom CSS saved"; });
+        AddButton(bar, "CLEAR CSS", (_, _) => { editor.Clear(); state.CustomCss = ""; SaveState(); });
+        form.Controls.Add(editor); form.Controls.Add(bar); form.ShowDialog(this);
+    }
+
+    private void OpenToolsMenu()
+    {
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Floating Notes", null, (_, _) => OpenPersistentEditor("NOTES", () => appState.Notes, v => appState.Notes = v));
+        menu.Items.Add("Floating Excel / CSV", null, (_, _) => OpenPersistentEditor("EXCEL DATA  •  CSV", () => appState.ExcelData, v => appState.ExcelData = v));
+        menu.Items.Add("Contacts", null, (_, _) => OpenPersistentEditor("CONTACTS", () => appState.Contacts, v => appState.Contacts = v));
+        menu.Items.Add("Click Manager", null, (_, _) => OpenClickManager());
+        menu.Show(Cursor.Position);
+    }
+
+    private void OpenPersistentEditor(string title, Func<string> get, Action<string> set)
+    {
+        using var form = ToolForm(title, 760, 520);
+        var editor = new TextBox { Multiline = true, AcceptsTab = true, ScrollBars = ScrollBars.Both, Dock = DockStyle.Fill, BackColor = Color.FromArgb(12, 16, 25), ForeColor = TextColor, Font = new Font("Consolas", 10), Text = get() };
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 42, BackColor = PanelColor };
+        AddButton(bar, "SAVE LOCALLY", (_, _) => { set(editor.Text); SaveState(); status.Text = title + " saved"; });
+        form.Controls.Add(editor); form.Controls.Add(bar); form.FormClosing += (_, _) => { set(editor.Text); SaveState(); }; form.ShowDialog(this);
+    }
+
+    private void OpenClickManager()
+    {
+        using var form = ToolForm("CLICK MANAGER", 540, 260);
+        var selector = new TextBox { Dock = DockStyle.Top, PlaceholderText = "CSS selector (example: button.submit)" };
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 42, BackColor = PanelColor };
+        AddButton(bar, "CLICK ONCE", async (_, _) => { if (CurrentBrowser()?.CoreWebView2 is { } core) await core.ExecuteScriptAsync($"document.querySelector({JsonSerializer.Serialize(selector.Text)})?.click()"); });
+        AddButton(bar, "STOP / CLOSE", (_, _) => form.Close());
+        form.Controls.Add(new Label { Text = "Enter a CSS selector for the element to click on the current webpage.", Dock = DockStyle.Top, Height = 42, ForeColor = Gold, Padding = new Padding(10) });
+        form.Controls.Add(selector); form.Controls.Add(bar); form.ShowDialog(this);
+    }
+
+    private void OpenPrivacyMenu()
+    {
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Clear Current Tab Data", null, async (_, _) => { var p = tabs.SelectedTab; var b = CurrentBrowser(); if (p != null && b != null) await ClearTabDataAsync(p, b); });
+        menu.Items.Add("Clear All Tab Data", null, async (_, _) => await ClearAllTabDataAsync());
+        menu.Items.Add("Backup GORU WEB Data", null, (_, _) => BackupData());
+        menu.Show(Cursor.Position);
     }
 
     private async Task ClearTabDataAsync(TabPage page, WebView2 browser)
     {
-        if (browser.CoreWebView2 is null) return;
-        var confirm = MessageBox.Show(
-            $"Clear cookies, cache, and website storage for \"{page.Text}\"? Other tabs will not be affected.",
-            "Clear tab data", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-        if (confirm != DialogResult.Yes) return;
-
-        try
-        {
-            status.Text = $"Clearing data for {page.Text}…";
-            await browser.CoreWebView2.Profile.ClearBrowsingDataAsync();
-            browser.CoreWebView2.Reload();
-            status.Text = $"Data cleared for {page.Text}";
-        }
-        catch (Exception ex)
-        {
-            status.Text = "Could not clear tab data";
-            MessageBox.Show("Unable to clear this tab's browsing data.\\n\\n" + ex.Message,
-                "GORU WEB", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
+        if (browser.CoreWebView2 == null) return;
+        if (MessageBox.Show("Clear cookies, cache, and website storage for this tab profile only?", "Clear tab data", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        await browser.CoreWebView2.Profile.ClearBrowsingDataAsync();
+        browser.CoreWebView2.Reload();
+        status.Text = "Current tab website data cleared";
     }
 
     private async Task ClearAllTabDataAsync()
     {
-        var openPages = tabs.TabPages.Cast<TabPage>()
-            .Select(page => (Page: page, Browser: page.Controls.OfType<WebView2>().FirstOrDefault()))
-            .Where(item => item.Browser?.CoreWebView2 is not null)
-            .ToList();
-        if (openPages.Count == 0) return;
+        if (MessageBox.Show("Clear cookies, cache, and website storage for ALL GORU WEB tab profiles? Saved scripts, notes, bookmarks, and settings will remain.", "Clear all tab data", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        foreach (TabPage page in tabs.TabPages)
+        {
+            var browser = page.Controls.OfType<WebView2>().FirstOrDefault();
+            if (browser?.CoreWebView2 != null) await browser.CoreWebView2.Profile.ClearBrowsingDataAsync();
+        }
+        var activeIds = tabs.TabPages.Cast<TabPage>().Select(p => (p.Tag as TabState)?.Id).Where(x => x != null).ToHashSet();
+        foreach (var dir in Directory.GetDirectories(profileRoot))
+        {
+            if (!activeIds.Contains(Path.GetFileName(dir)))
+            {
+                try { Directory.Delete(dir, true); } catch { }
+            }
+        }
+        foreach (TabPage page in tabs.TabPages) page.Controls.OfType<WebView2>().FirstOrDefault()?.Reload();
+        status.Text = "All tab website data cleared; scripts and app data preserved";
+    }
 
-        var confirm = MessageBox.Show(
-            $"Clear cookies, cache, and website storage for all {openPages.Count} open tabs? This cannot be undone.",
-            "Clear all tab data", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-        if (confirm != DialogResult.Yes) return;
+    private void AddBookmark()
+    {
+        var url = CurrentBrowser()?.Source?.ToString();
+        if (string.IsNullOrWhiteSpace(url)) return;
+        if (!appState.Bookmarks.Contains(url)) appState.Bookmarks.Add(url);
+        SaveState(); status.Text = "Bookmark saved";
+    }
 
+    private void OpenMainMenu()
+    {
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Bookmarks", null, (_, _) => ShowBookmarks());
+        menu.Items.Add("Settings / About", null, (_, _) => MessageBox.Show("GORU WEB\nDark desktop browser • Microsoft Edge WebView2\nSession data is saved locally in your Windows profile.", "About GORU WEB"));
+        menu.Items.Add("Backup / Restore", null, (_, _) => BackupData());
+        menu.Show(Cursor.Position);
+    }
+
+    private void ShowBookmarks()
+    {
+        using var form = ToolForm("BOOKMARKS", 620, 420);
+        var list = new ListBox { Dock = DockStyle.Fill, BackColor = PanelColor, ForeColor = TextColor };
+        foreach (var b in appState.Bookmarks) list.Items.Add(b);
+        var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 42, BackColor = PanelColor };
+        AddButton(bar, "OPEN", (_, _) => { if (list.SelectedItem is string url) NavigateCurrent(url); form.Close(); });
+        AddButton(bar, "REMOVE", (_, _) => { if (list.SelectedIndex >= 0) { appState.Bookmarks.RemoveAt(list.SelectedIndex); list.Items.RemoveAt(list.SelectedIndex); SaveState(); } });
+        form.Controls.Add(list); form.Controls.Add(bar); form.ShowDialog(this);
+    }
+
+    private void BackupData()
+    {
+        using var dialog = new SaveFileDialog { Filter = "GORU WEB backup (*.zip)|*.zip", FileName = "GORU-WEB-Backup.zip" };
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
         try
         {
-            for (var i = 0; i < openPages.Count; i++)
-            {
-                status.Text = $"Clearing tab data… {i + 1}/{openPages.Count}";
-                await openPages[i].Browser!.CoreWebView2.Profile
-                    .ClearBrowsingDataAsync();
-            }
-
-            foreach (var item in openPages)
-                item.Browser!.CoreWebView2.Reload();
-
-            status.Text = $"Data cleared for all {openPages.Count} open tabs";
-            MessageBox.Show($"Browsing data cleared for all {openPages.Count} open tabs.",
-                "GORU WEB", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            SaveState();
+            if (File.Exists(dialog.FileName)) File.Delete(dialog.FileName);
+            System.IO.Compression.ZipFile.CreateFromDirectory(dataRoot, dialog.FileName);
+            status.Text = "Backup created";
         }
-        catch (Exception ex)
-        {
-            status.Text = "Could not clear all tab data";
-            MessageBox.Show("Unable to clear data for every tab.\\n\\n" + ex.Message,
-                "GORU WEB", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
+        catch (Exception ex) { MessageBox.Show(ex.Message, "Backup failed"); }
     }
 
-    private void NavigateAddress()
+    private Form ToolForm(string title, int width, int height)
     {
-        var browser = CurrentBrowser();
-        if (browser?.CoreWebView2 is null) return;
-        var target = NormalizeUrl(address.Text);
-        browser.CoreWebView2.Navigate(target);
-    }
-
-    private static string NormalizeUrl(string value)
-    {
-        value = value.Trim();
-        if (string.IsNullOrWhiteSpace(value)) return "https://www.google.com";
-        if (!value.Contains("://") && !value.Contains(' ') && value.Contains('.')) return "https://" + value;
-        if (!value.Contains("://")) return "https://www.google.com/search?q=" + Uri.EscapeDataString(value);
-        return value;
-    }
-
-    private void UpdateAddress()
-    {
-        var source = CurrentBrowser()?.Source;
-        if (source is not null) address.Text = source.ToString();
-    }
-
-    protected override void OnFormClosed(FormClosedEventArgs e)
-    {
-        foreach (TabPage page in tabs.TabPages)
-            foreach (var browser in page.Controls.OfType<WebView2>())
-                browser.Dispose();
-        base.OnFormClosed(e);
+        var form = new Form { Text = title, Size = new Size(width, height), StartPosition = FormStartPosition.CenterParent, BackColor = WindowColor, ForeColor = TextColor, MinimumSize = new Size(420, 240) };
+        return form;
     }
 }
