@@ -93,6 +93,8 @@ class MainActivity : Activity() {
     private val defaultTabs = 10
     private val maxTabs = 60
     private var sequenceAllTabsEnabled = false
+    private var desktopModeEnabled = false
+    private lateinit var desktopModeButton: TextView
     private lateinit var tabStrip: LinearLayout
     private lateinit var tabScroll: HorizontalScrollView
     private lateinit var tabNameLabel: TextView
@@ -147,6 +149,7 @@ class MainActivity : Activity() {
         }
         buildUi()
         val p = getSharedPreferences("browser", MODE_PRIVATE)
+        desktopModeEnabled = p.getBoolean("desktop_mode", false)
         // Restore every saved tab (including tabs added by the user) after app restart.
         // Only create the original ten starter tabs on a first launch with no saved session.
         val savedCount = p.getInt("count", 0)
@@ -294,6 +297,23 @@ class MainActivity : Activity() {
             leftMargin = dp(3).toInt()
         })
         root.addView(addressRow)
+        desktopModeButton = TextView(this).apply {
+            text = if (desktopModeEnabled) "DESKTOP MODE  •  ON" else "DESKTOP MODE  •  OFF"
+            textSize = 10f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = rounded(if (desktopModeEnabled) Color.rgb(0, 145, 105) else navy2, 12)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            contentDescription = "Toggle desktop browsing for every tab"
+            setOnClickListener { toggleDesktopMode() }
+        }
+        root.addView(desktopModeButton, LinearLayout.LayoutParams(-1, dp(30).toInt()).apply {
+            leftMargin = dp(12).toInt()
+            rightMargin = dp(12).toInt()
+            topMargin = dp(4).toInt()
+            bottomMargin = dp(3).toInt()
+        })
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = 0
@@ -640,6 +660,7 @@ class MainActivity : Activity() {
         android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
         w.settings.javaScriptCanOpenWindowsAutomatically = false
         w.settings.setSupportMultipleWindows(false)
+        applyDesktopSettings(w)
         w.setBackgroundColor(Color.WHITE)
         w.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
@@ -693,6 +714,35 @@ class MainActivity : Activity() {
         webHost.addView(w, FrameLayout.LayoutParams(-1, -1))
         w.visibility = if (tab.id == activeId) View.VISIBLE else View.INVISIBLE
         w.loadUrl(tab.url)
+    }
+
+    private fun applyDesktopSettings(web: WebView) {
+        val settings = web.settings
+        if (desktopModeEnabled) {
+            settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+        } else {
+            settings.userAgentString = null
+            settings.useWideViewPort = false
+            settings.loadWithOverviewMode = false
+        }
+    }
+
+    private fun toggleDesktopMode() {
+        desktopModeEnabled = !desktopModeEnabled
+        getSharedPreferences("browser", MODE_PRIVATE).edit()
+            .putBoolean("desktop_mode", desktopModeEnabled).apply()
+        tabs.forEach { tab ->
+            tab.web?.let { web ->
+                applyDesktopSettings(web)
+                val currentUrl = web.url ?: tab.url
+                if (currentUrl.isNotBlank()) web.loadUrl(currentUrl)
+            }
+        }
+        desktopModeButton.text = if (desktopModeEnabled) "DESKTOP MODE  •  ON" else "DESKTOP MODE  •  OFF"
+        desktopModeButton.background = rounded(if (desktopModeEnabled) Color.rgb(0, 145, 105) else navy2, 12)
+        Toast.makeText(this, if (desktopModeEnabled) "Desktop mode enabled for all tabs" else "Mobile mode restored for all tabs", Toast.LENGTH_SHORT).show()
     }
 
     private fun activate(id: Int) {
