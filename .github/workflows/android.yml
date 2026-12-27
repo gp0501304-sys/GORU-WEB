@@ -1,9 +1,9 @@
 name: Build Android APK
-# Rebuild latest GORU WEB device-admin changes
+# Build original GORU WEB and isolated GORU WEB 2 test clone
 
 on:
   push:
-    branches: [main, test/javascript-script-updates]
+    branches: [main, test/javascript-script-updates, goru-web-2]
   workflow_dispatch:
 
 permissions:
@@ -34,7 +34,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: WhiteTabsBrowser-debug-apk
+          name: GORU-WEB-2-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
