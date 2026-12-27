@@ -5,14 +5,14 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:allowBackup="false"
-        android:label="GORU WEB"
+        android:label="GORU WEB 2"
         android:icon="@drawable/goru_icon"
         android:roundIcon="@drawable/goru_icon"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
         <service
             android:name=".GoruAccessibilityService"
-            android:label="GORU WEB Autoclick"
+            android:label="GORU WEB 2 Autoclick"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
             android:exported="true">
             <intent-filter>
