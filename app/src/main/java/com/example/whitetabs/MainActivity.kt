@@ -719,13 +719,18 @@ class MainActivity : Activity() {
     private fun applyDesktopSettings(web: WebView) {
         val settings = web.settings
         if (desktopModeEnabled) {
+            // Keep a desktop browser identity, but let the desktop page use the
+            // phone-sized WebView viewport instead of shrinking the whole page
+            // to a tiny desktop canvas. This is the "desktop site in phone view" mode.
             settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
             settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
+            settings.loadWithOverviewMode = false
+            settings.textZoom = 100
         } else {
             settings.userAgentString = null
             settings.useWideViewPort = false
             settings.loadWithOverviewMode = false
+            settings.textZoom = 100
         }
     }
 
