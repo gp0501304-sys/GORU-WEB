@@ -100,12 +100,12 @@ class MainActivity : Activity() {
     private lateinit var address: EditText
     private lateinit var countLabel: TextView
     private lateinit var progress: ProgressBar
-    private val navy = Color.rgb(13, 17, 38)
-    private val navy2 = Color.rgb(31, 39, 76)
-    private val accent = Color.rgb(101, 68, 232)
-    private val ink = Color.rgb(23, 28, 52)
-    private val muted = Color.rgb(72, 82, 112)
-    private val pale = Color.rgb(232, 236, 249)
+    private val navy = Color.rgb(246, 247, 255)
+    private val navy2 = Color.rgb(231, 235, 255)
+    private val accent = Color.rgb(116, 76, 238)
+    private val ink = Color.rgb(35, 39, 68)
+    private val muted = Color.rgb(91, 99, 130)
+    private val pale = Color.rgb(241, 243, 255)
     private val dp: Float get() = resources.displayMetrics.density
 
     private val presenceHandler = Handler(Looper.getMainLooper())
@@ -138,9 +138,9 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
-        window.statusBarColor = Color.rgb(12, 16, 34)
-        window.navigationBarColor = Color.rgb(8, 11, 25)
-        window.decorView.systemUiVisibility = 0
+        window.statusBarColor = Color.rgb(247, 248, 255)
+        window.navigationBarColor = Color.rgb(255, 255, 255)
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             showUnsupported()
             return
@@ -214,14 +214,14 @@ class MainActivity : Activity() {
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = gradient(intArrayOf(Color.rgb(8, 12, 31), Color.rgb(24, 25, 61), Color.rgb(34, 23, 75)), 0)
+            background = gradient(intArrayOf(Color.rgb(247, 249, 255), Color.rgb(239, 241, 255), Color.rgb(255, 244, 251)), 0)
         }
 
         val addressRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(8))
-            background = gradient(intArrayOf(Color.rgb(13, 18, 43), Color.rgb(27, 31, 68)), 18)
+            background = gradient(intArrayOf(Color.WHITE, Color.rgb(239, 243, 255), Color.rgb(250, 239, 255)), 18)
         }
         address = EditText(this).apply {
             textSize = 14f
@@ -286,14 +286,14 @@ class MainActivity : Activity() {
             text = if (getSharedPreferences("browser", MODE_PRIVATE).getBoolean("js_sequence_all_tabs", false)) "SEQ ON" else "SEQ OFF"
             textSize = 10f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
             setTextColor(Color.WHITE); setPadding(dp(8), dp(5), dp(8), dp(5))
-            background = rounded(if (getSharedPreferences("browser", MODE_PRIVATE).getBoolean("js_sequence_all_tabs", false)) Color.rgb(0, 155, 105) else navy2, 18)
+            background = rounded(if (getSharedPreferences("browser", MODE_PRIVATE).getBoolean("js_sequence_all_tabs", false)) Color.rgb(0, 155, 105) else Color.rgb(221, 228, 255), 18)
             elevation = dp(10).toFloat()
             contentDescription = "Toggle running the selected script sequence in every tab"
             setOnClickListener {
                 sequenceAllTabsEnabled = !getSharedPreferences("browser", MODE_PRIVATE).getBoolean("js_sequence_all_tabs", false)
                 getSharedPreferences("browser", MODE_PRIVATE).edit().putBoolean("js_sequence_all_tabs", sequenceAllTabsEnabled).apply()
                 text = if (sequenceAllTabsEnabled) "SEQ ON" else "SEQ OFF"
-                background = rounded(if (sequenceAllTabsEnabled) Color.rgb(0, 155, 105) else navy2, 18)
+                background = rounded(if (sequenceAllTabsEnabled) Color.rgb(0, 155, 105) else Color.rgb(221, 228, 255), 18)
                 Toast.makeText(this@MainActivity, if (sequenceAllTabsEnabled) "Sequence mode ON: same script number runs in every tab" else "Sequence mode OFF: current tab only", Toast.LENGTH_SHORT).show()
             }
         }
@@ -313,7 +313,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(4), dp(12), dp(2))
         }
-        tabNameLabel = label("New tab", 11, Color.WHITE, true)
+        tabNameLabel = label("✦  New tab", 12, ink, true)
         tabHeading.addView(tabNameLabel, LinearLayout.LayoutParams(0, -2, 1f))
         tabHeading.addView(button("‹ PREV", false) { moveTab(-1) }.apply {
             textSize = 10f
@@ -323,7 +323,7 @@ class MainActivity : Activity() {
             textSize = 10f
             contentDescription = "Go to next tab"
         }, LinearLayout.LayoutParams(dp(57).toInt(), dp(34).toInt()).apply { rightMargin = dp(6) })
-        countLabel = label("10 / 60 TABS", 10, Color.WHITE, true)
+        countLabel = label("10 / 60 TABS", 10, ink, true)
         tabHeading.addView(countLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
         tabHeading.addView(button("LIVE", true) { showLiveUsers() }.apply {
             textSize = 10f
@@ -357,7 +357,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(5), dp(5), dp(5), dp(5))
-            background = gradient(intArrayOf(0xF21B2040.toInt(), 0xF52C3260.toInt()), 22)
+            background = gradient(intArrayOf(0xF2FFFFFF.toInt(), 0xF2E8EDFF.toInt(), 0xF2FBEAFF.toInt()), 22)
             elevation = dp(12).toFloat()
         }
         val dockActions = mutableListOf<TextView>()
@@ -397,8 +397,8 @@ class MainActivity : Activity() {
         addDockAction("▦", "Open floating spreadsheet", accent, 25f) { showSpreadsheet() }
 
         dockToggle = TextView(this).apply {
-            text = "☰"
-            textSize = 23f
+            text = "✦"
+            textSize = 24f
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
@@ -594,9 +594,10 @@ class MainActivity : Activity() {
         typeface = Typeface.DEFAULT_BOLD
         letterSpacing = 0.035f
         gravity = Gravity.CENTER
-        setTextColor(if (primary) Color.WHITE else Color.rgb(31, 40, 70))
-        background = if (primary) gradient(intArrayOf(Color.rgb(142, 75, 255), Color.rgb(47, 119, 244), Color.rgb(0, 190, 205)), 14) else gradient(intArrayOf(Color.rgb(255, 255, 255), Color.rgb(218, 229, 250)), 14)
-        elevation = dp(3).toFloat()
+        setTextColor(if (primary) Color.WHITE else ink)
+        background = if (primary) gradient(intArrayOf(Color.rgb(139, 79, 245), Color.rgb(64, 132, 245), Color.rgb(30, 190, 198)), 16) else gradient(intArrayOf(Color.WHITE, Color.rgb(237, 242, 255), Color.rgb(255, 241, 250)), 16)
+        elevation = dp(5).toFloat()
+        setPadding(dp(7), dp(4), dp(7), dp(4))
         isFocusable = true
         setOnClickListener { action() }
     }
@@ -748,7 +749,7 @@ class MainActivity : Activity() {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(9), dp(5), dp(7), dp(4))
-                background = if (tab.id == activeId) gradient(intArrayOf(Color.rgb(124, 92, 255), Color.rgb(55, 157, 235)), 16) else gradient(intArrayOf(Color.rgb(255, 255, 255), Color.rgb(235, 238, 250)), 16)
+                background = if (tab.id == activeId) gradient(intArrayOf(Color.rgb(125, 91, 246), Color.rgb(42, 166, 222), Color.rgb(80, 197, 180)), 16) else gradient(intArrayOf(Color.WHITE, Color.rgb(240, 244, 255), Color.rgb(255, 241, 250)), 16)
                 elevation = dp(2).toFloat()
                 setOnClickListener { activate(tab.id) }
             }
@@ -1985,7 +1986,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(5), dp(6), dp(5), dp(6))
-            background = rounded(0xDD17243D.toInt(), 18)
+            background = gradient(intArrayOf(Color.WHITE, Color.rgb(236, 240, 255), Color.rgb(255, 240, 250)), 18)
             elevation = dp(14).toFloat()
         }
         fun control(text: String, color: Int, action: () -> Unit) {
@@ -1994,8 +1995,8 @@ class MainActivity : Activity() {
                 textSize = 23f
                 gravity = Gravity.CENTER
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.WHITE)
-                background = GradientDrawable().apply { setColor(color); cornerRadius = dp(12).toFloat().toFloat() }
+                setTextColor(ink)
+                background = GradientDrawable().apply { setColor(color); cornerRadius = dp(12).toFloat().toFloat(); setStroke(dp(1), Color.WHITE) }
                 isClickable = true
                 contentDescription = text
                 setOnClickListener { action() }
