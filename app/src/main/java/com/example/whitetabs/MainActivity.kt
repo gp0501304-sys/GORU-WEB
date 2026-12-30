@@ -2582,72 +2582,151 @@ private fun openAccessibilitySettings() {
             }.setNegativeButton("CANCEL", null).show()
     }
 
-    private fun showDefaultAddressManager() {
-        val input = EditText(this).apply {
-            setSingleLine(true); hint = "https://example.com"
-            setText(getDefaultAddress() ?: "")
-            setSelection(text.length); setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = gradient(intArrayOf(Color.rgb(247, 246, 255), Color.rgb(231, 235, 255)), 14)
-            setTextColor(ink); setHintTextColor(muted)
-        }
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(4))
-            addView(input, LinearLayout.LayoutParams(-1, dp(48)))
-            addView(label("Used automatically for newly created tabs. Choose ALL tabs from the GO popup to apply it to every open tab.", 12, ink).apply { setPadding(dp(2), dp(10), dp(2), 0) })
-        }
-        AlertDialog.Builder(this).setTitle("DEFAULT ADDRESS").setView(panel)
-            .setNegativeButton("CANCEL", null)
-            .setNeutralButton("CLEAR") { _, _ ->
-                val settingsCleared = getSharedPreferences("browser_settings", MODE_PRIVATE).edit()
-                    .remove("global_default_address").commit()
-                val browserCleared = getSharedPreferences("browser", MODE_PRIVATE).edit()
-                    .remove("global_default_address").commit()
-                if (settingsCleared && browserCleared) {
-                    Toast.makeText(this, "Default address cleared.", Toast.LENGTH_SHORT).show()
-                } else {
-                    Toast.makeText(this, "Could not clear the default address. Please try again.", Toast.LENGTH_LONG).show()
+    private fun savedDefaultUrls(): MutableList<String> {
+        val prefs = getSharedPreferences("browser_settings", MODE_PRIVATE)
+        val raw = prefs.getString("global_default_urls", null)
+        val urls = mutableListOf<String>()
+        if (!raw.isNullOrBlank()) {
+            try {
+                val array = JSONArray(raw)
+                for (i in 0 until array.length()) {
+                    val value = array.optString(i).trim()
+                    if (value.isNotBlank() && !urls.contains(value)) urls.add(value)
                 }
-            }
-            .setPositiveButton("SAVE") { _, _ ->
-                val value = input.text.toString().trim()
-                if (value.isBlank()) {
-                    Toast.makeText(this, "Enter an address before saving.", Toast.LENGTH_SHORT).show()
-                } else {
-                    val saved = saveDefaultAddress(normalizeAddress(value))
-                    Toast.makeText(this,
-                        if (saved) "Default address saved permanently for new tabs."
-                        else "Could not save the default address. Please try again.",
-                        Toast.LENGTH_LONG).show()
-                }
-            }.show()
+            } catch (_: Exception) {}
+        }
+        val legacy = getDefaultAddress()
+        if (urls.isEmpty() && !legacy.isNullOrBlank()) urls.add(legacy)
+        if (urls.isEmpty()) urls.add("https://www.instagram.com/accounts/login/?mtn")
+        return urls
     }
 
-    // Keep the default address in a dedicated settings store, separate from tab/site data.
-    // Migrate existing installations from the older browser preferences without losing the value.
     private fun getDefaultAddress(): String? {
-        val settings = getSharedPreferences("browser_settings", MODE_PRIVATE)
-        val saved = settings.getString("global_default_address", null)
+        val prefs = getSharedPreferences("browser_settings", MODE_PRIVATE)
+        val urls = prefs.getString("global_default_urls", null)
+        if (!urls.isNullOrBlank()) {
+            try {
+                val array = JSONArray(urls)
+                val selected = prefs.getInt("global_default_url_index", 0).coerceIn(0, (array.length() - 1).coerceAtLeast(0))
+                if (array.length() > 0) return array.optString(selected).takeIf { it.isNotBlank() }
+            } catch (_: Exception) {}
+        }
+        val saved = prefs.getString("global_default_address", null)
         if (!saved.isNullOrBlank()) return saved
-
-        // Recover from the browser preference store used by older app versions.
-        val legacy = getSharedPreferences("browser", MODE_PRIVATE)
-            .getString("global_default_address", null)
+        val legacy = getSharedPreferences("browser", MODE_PRIVATE).getString("global_default_address", null)
         if (!legacy.isNullOrBlank()) {
-            settings.edit().putString("global_default_address", legacy).commit()
+            prefs.edit().putString("global_default_address", legacy).commit()
             return legacy
         }
         return null
     }
 
+    private fun saveDefaultUrls(urls: List<String>, selectedIndex: Int): Boolean {
+        val clean = urls.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (clean.isEmpty()) return false
+        val array = JSONArray()
+        clean.forEach { array.put(it) }
+        val selected = selectedIndex.coerceIn(0, clean.lastIndex)
+        val prefs = getSharedPreferences("browser_settings", MODE_PRIVATE)
+        val saved = prefs.edit()
+            .putString("global_default_urls", array.toString())
+            .putInt("global_default_url_index", selected)
+            .putString("global_default_address", clean[selected])
+            .commit()
+        getSharedPreferences("browser", MODE_PRIVATE).edit()
+            .putString("global_default_address", clean[selected]).commit()
+        return saved && prefs.getString("global_default_urls", null) == array.toString()
+    }
+
     private fun saveDefaultAddress(value: String): Boolean {
-        val settingsSaved = getSharedPreferences("browser_settings", MODE_PRIVATE).edit()
-            .putString("global_default_address", value).commit()
-        val browserSaved = getSharedPreferences("browser", MODE_PRIVATE).edit()
-            .putString("global_default_address", value).commit()
-        // Verify the canonical setting can be read back before reporting success.
-        val verified = getSharedPreferences("browser_settings", MODE_PRIVATE)
-            .getString("global_default_address", null) == value
-        return settingsSaved && browserSaved && verified
+        val urls = savedDefaultUrls()
+        if (!urls.contains(value)) urls.add(value)
+        return saveDefaultUrls(urls, urls.indexOf(value))
+    }
+
+    private fun showDefaultAddressManager() {
+        val urls = savedDefaultUrls()
+        var selectedIndex = getSharedPreferences("browser_settings", MODE_PRIVATE)
+            .getInt("global_default_url_index", 0).coerceIn(0, urls.lastIndex)
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+        val scroll = ScrollView(this).apply { addView(list) }
+        fun refresh() {
+            list.removeAllViews()
+            urls.forEachIndexed { index, url ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), dp(7), dp(8), dp(7))
+                    background = rounded(if (index == selectedIndex) Color.rgb(226, 239, 255) else pale, 12)
+                }
+                val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                details.addView(label(if (index == selectedIndex) "✓ DEFAULT  ·  URL ${index + 1}" else "URL ${index + 1}", 11, if (index == selectedIndex) accent else ink, true))
+                details.addView(label(url, 12, ink).apply { maxLines = 2; setTextIsSelectable(true) })
+                row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(button("USE", index == selectedIndex) {
+                    selectedIndex = index
+                    saveDefaultUrls(urls, selectedIndex)
+                    refresh()
+                    Toast.makeText(this, "Default URL switched.", Toast.LENGTH_SHORT).show()
+                }, LinearLayout.LayoutParams(dp(48), dp(38)).apply { leftMargin = dp(3) })
+                row.addView(button("EDIT", false) { editDefaultUrl(index, urls, selectedIndex) },
+                    LinearLayout.LayoutParams(dp(52), dp(38)).apply { leftMargin = dp(3) })
+                row.addView(button("DEL", false) {
+                    if (urls.size == 1) {
+                        Toast.makeText(this, "Keep at least one default URL.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        urls.removeAt(index)
+                        if (selectedIndex >= urls.size) selectedIndex = urls.lastIndex
+                        else if (index < selectedIndex) selectedIndex--
+                        saveDefaultUrls(urls, selectedIndex)
+                        refresh()
+                    }
+                }, LinearLayout.LayoutParams(dp(48), dp(38)).apply { leftMargin = dp(3) })
+                list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+            }
+        }
+        refresh()
+        AlertDialog.Builder(this).setTitle("SAVED DEFAULT URLS")
+            .setView(scroll)
+            .setPositiveButton("+ ADD URL") { _, _ -> editDefaultUrl(null, urls, selectedIndex) }
+            .setNegativeButton("CLOSE", null)
+            .setNeutralButton("APPLY TO ALL TABS") { _, _ ->
+                val target = urls[selectedIndex]
+                saveDefaultUrls(urls, selectedIndex)
+                tabs.forEach { tab -> tab.url = target; tab.web?.loadUrl(target) }
+                saveTabs()
+                Toast.makeText(this, "Selected default URL applied to all tabs.", Toast.LENGTH_SHORT).show()
+            }.show()
+    }
+
+    private fun editDefaultUrl(index: Int?, urls: MutableList<String>, selectedIndex: Int) {
+        val input = EditText(this).apply {
+            setSingleLine(true); hint = "https://example.com"
+            if (index != null) setText(urls[index])
+            setSelection(text.length); setPadding(dp(14), dp(12), dp(14), dp(12))
+            setTextColor(ink)
+        }
+        AlertDialog.Builder(this).setTitle(if (index == null) "ADD DEFAULT URL" else "EDIT DEFAULT URL")
+            .setView(input).setNegativeButton("CANCEL", null)
+            .setPositiveButton("SAVE") { _, _ ->
+                val raw = input.text.toString().trim()
+                if (raw.isBlank()) {
+                    Toast.makeText(this, "Enter a URL.", Toast.LENGTH_SHORT).show()
+                } else {
+                    val value = normalizeAddress(raw)
+                    if (index == null) {
+                        if (!urls.contains(value)) urls.add(value)
+                        saveDefaultUrls(urls, urls.indexOf(value).coerceAtLeast(0))
+                    } else {
+                        urls[index] = value
+                        saveDefaultUrls(urls, selectedIndex)
+                    }
+                    showDefaultAddressManager()
+                }
+            }.show()
     }
 
     private fun normalizeAddress(raw: String): String = when {
