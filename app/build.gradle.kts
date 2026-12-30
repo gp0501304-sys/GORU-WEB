@@ -21,8 +21,8 @@ android {
         applicationId = "com.example.whitetabs"
         minSdk = 24
         targetSdk = 34
-        versionCode = 20
-        versionName = "4.4"
+        versionCode = 21
+        versionName = "4.5"
     }
 
     buildTypes {
