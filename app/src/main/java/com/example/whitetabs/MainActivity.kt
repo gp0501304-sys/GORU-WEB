@@ -408,7 +408,7 @@ class MainActivity : Activity() {
                 setPadding(dp(3), dp(2), dp(3), dp(2))
                 background = GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
                     cornerRadius = dp(17).toFloat()
-                    setStroke(dp(1.5f), 0xFFFFE2A3.toInt())
+                    setStroke(dp(2), 0xFFFFE2A3.toInt())
                 }
                 elevation = dp(7).toFloat()
                 contentDescription = description
