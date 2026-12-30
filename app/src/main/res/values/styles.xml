@@ -1,24 +1,23 @@
 <resources>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#6544E8</item>
-        <item name="android:textColorPrimary">#171C34</item>
-        <item name="android:textColorSecondary">#485270</item>
-        <item name="android:textColorHint">#53607E</item>
-        <item name="android:statusBarColor">#0D1126</item>
-        <item name="android:navigationBarColor">#090D20</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:colorAccent">#7650EF</item>
+        <item name="android:textColorPrimary">#232744</item>
+        <item name="android:textColorSecondary">#5B6382</item>
+        <item name="android:textColorHint">#747D9D</item>
+        <item name="android:statusBarColor">#F7F8FF</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowFullscreen">false</item>
-        <item name="android:windowBackground">#EDF0FC</item>
+        <item name="android:windowBackground">#F6F7FF</item>
         <item name="android:alertDialogTheme">@style/AppDialogTheme</item>
     </style>
-
     <style name="AppDialogTheme" parent="android:style/Theme.Material.Light.Dialog.Alert">
-        <item name="android:colorAccent">#6544E8</item>
-        <item name="android:textColorPrimary">#171C34</item>
-        <item name="android:textColorSecondary">#485270</item>
+        <item name="android:colorAccent">#7650EF</item>
+        <item name="android:textColorPrimary">#232744</item>
+        <item name="android:textColorSecondary">#5B6382</item>
         <item name="android:windowBackground">#FFFFFF</item>
     </style>
 </resources>
