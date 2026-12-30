@@ -1040,9 +1040,20 @@ class MainActivity : Activity() {
 
     private fun clearAllProfiles(index: Int) {
         if (index >= tabs.size) {
-            tabs.forEach { it.web?.loadUrl("https://www.instagram.com/accounts/login/?mtn") }
+            // Queue the post-clear navigation through the existing one-at-a-time loader.
+            // This avoids starting many simultaneous page loads after clearing profiles.
+            tabLoadQueue.clear()
+            tabLoadInProgress = false
+            currentQueuedTabId = -1
+            loadedTabIds.clear()
+            tabs.forEach { tab ->
+                tab.url = "https://www.instagram.com/accounts/login/?mtn"
+                tabLoadQueue.addLast(tab.id)
+            }
             clearingAll = false
-            Toast.makeText(this, "All " + tabs.size + " tabs cleared. Tabs were not removed.", Toast.LENGTH_LONG).show()
+            updateLoadingButton()
+            startNextTabLoad()
+            Toast.makeText(this, "All " + tabs.size + " tabs cleared. Reloading tabs one by one.", Toast.LENGTH_LONG).show()
             return
         }
         val tab = tabs[index]
