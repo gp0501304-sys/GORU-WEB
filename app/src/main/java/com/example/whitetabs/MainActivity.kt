@@ -347,7 +347,7 @@ class MainActivity : Activity() {
             textSize = 10f
             contentDescription = "Go to next tab"
         }, LinearLayout.LayoutParams(dp(57).toInt(), dp(34).toInt()).apply { rightMargin = dp(6) })
-        countLabel = label("10 / 70 TABS", 10, ink, true)
+        countLabel = label("10 / 60 TABS", 10, ink, true)
         tabHeading.addView(countLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(5) })
         loadingButton = label("0/0 LOADED", 8, ink, true).apply {
             gravity = Gravity.CENTER
@@ -875,15 +875,7 @@ class MainActivity : Activity() {
 
     private fun refreshTabsSequentially() {
         loadedTabIds.clear()
-        updateLoadingButton()
-        tabLoadQueue.clear()
-        tabs.forEach { tabLoadQueue.addLast(it.id) }
-        if (tabLoadInProgress) {
-            tabs.firstOrNull { it.id == currentQueuedTabId }?.web?.stopLoading()
-            tabLoadInProgress = false
-            currentQueuedTabId = -1
-        }
-        startNextTabLoad()
+        tabs.forEach { tab -> tab.web?.reload() }
         updateLoadingButton()
         Toast.makeText(this, "Refreshing all tabs", Toast.LENGTH_SHORT).show()
     }
@@ -3310,17 +3302,17 @@ private fun openAccessibilitySettings() {
                             limitRef.get().addOnSuccessListener { snap ->
                                 val input = EditText(this@MainActivity).apply {
                                     inputType = android.text.InputType.TYPE_CLASS_NUMBER
-                                    setText(((snap.getValue(Int::class.java) ?: 70).coerceIn(1, 70)).toString())
+                                    setText(((snap.getValue(Int::class.java) ?: 60).coerceIn(1, 60)).toString())
                                 }
                                 AlertDialog.Builder(this@MainActivity)
                                     .setTitle("TAB LIMIT · " + currentName)
-                                    .setMessage("Set this device's tab limit from 1 to 70.")
+                                    .setMessage("Set this device's tab limit from 1 to 60.")
                                     .setView(input)
                                     .setNegativeButton("CANCEL", null)
                                     .setPositiveButton("SAVE") { _, _ ->
                                         val limit = input.text.toString().toIntOrNull()
-                                        if (limit == null || limit !in 1..70) {
-                                            Toast.makeText(this@MainActivity, "Enter a number from 1 to 70.", Toast.LENGTH_LONG).show()
+                                        if (limit == null || limit !in 1..60) {
+                                            Toast.makeText(this@MainActivity, "Enter a number from 1 to 60.", Toast.LENGTH_LONG).show()
                                         } else {
                                             limitRef.setValue(limit)
                                                 .addOnSuccessListener { Toast.makeText(this@MainActivity, "Tab limit saved: " + limit, Toast.LENGTH_SHORT).show(); loadAdminData() }
