@@ -1035,8 +1035,10 @@ class MainActivity : Activity() {
             androidx.webkit.WebStorageCompat.deleteBrowsingData(profile.webStorage) {
                 web.clearHistory()
                 web.clearFormData()
-                web.loadUrl("https://www.instagram.com/accounts/login/?mtn")
-                t.url = "https://www.instagram.com/accounts/login/?mtn"
+                val reloadUrl = getDefaultAddress()?.takeIf { it.isNotBlank() }
+                    ?: "https://www.instagram.com/accounts/login/?mtn"
+                web.loadUrl(reloadUrl)
+                t.url = reloadUrl
                 renderTabs()
                 saveTabs()
                 clearingAll = false
@@ -1061,9 +1063,11 @@ class MainActivity : Activity() {
     private fun clearAllProfiles(index: Int) {
         if (index >= tabs.size) {
             loadedTabIds.clear()
+            val reloadUrl = getDefaultAddress()?.takeIf { it.isNotBlank() }
+                ?: "https://www.instagram.com/accounts/login/?mtn"
             tabs.forEach { tab ->
-                tab.url = "https://www.instagram.com/accounts/login/?mtn"
-                tab.web?.loadUrl(tab.url)
+                tab.url = reloadUrl
+                tab.web?.loadUrl(reloadUrl)
             }
             clearingAll = false
             updateLoadingButton()
