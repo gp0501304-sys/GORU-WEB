@@ -414,7 +414,7 @@ class MainActivity : Activity() {
                 gravity = Gravity.CENTER
                 setTextColor(Color.WHITE)
                 setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), 0x99000000.toInt())
-                setPadding(dp(3), dp(2), dp(3), dp(2))
+                setPadding(dp(3).toInt(), dp(2).toInt(), dp(3).toInt(), dp(2).toInt())
                 background = GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
                     shape = GradientDrawable.OVAL
                     setStroke(dp(1.5f).toInt().coerceAtLeast(1), 0xFFFFE2A3.toInt())
