@@ -21,8 +21,8 @@ android {
         applicationId = "com.example.whitetabs"
         minSdk = 24
         targetSdk = 34
-        versionCode = 21
-        versionName = "4.5"
+        versionCode = 22
+        versionName = "4.6"
     }
 
     buildTypes {
@@ -51,4 +51,4 @@ dependencies {
     implementation("com.google.firebase:firebase-database")
 }
 
-// GORU WEB 4.2 premium UI and GO long-press address options.
+// GORU WEB 4.6: expanded high-contrast tab cards and colourful interface polish.
