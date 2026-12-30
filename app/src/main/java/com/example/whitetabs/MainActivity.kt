@@ -283,6 +283,7 @@ class MainActivity : Activity() {
         tool("‹", 24) { currentWeb()?.let { if (it.canGoBack()) it.goBack() } }
         tool("›", 24) { currentWeb()?.let { if (it.canGoForward()) it.goForward() } }
         tool("↻", 24) { currentWeb()?.reload() }
+        tool("R ALL", 38, true) { refreshTabsSequentially() }
         tool("AUTO+", 34, true) { showFloatingAutoClicker() }
         tool("CLR", 30) { clearTab(activeId) }
         tool("ALL", 34, true) { confirmClearAll() }
@@ -684,6 +685,8 @@ class MainActivity : Activity() {
         tabs.add(tab)
         createWeb(tab)
         activate(id)
+        tabLoadQueue.addLast(id)
+        startNextTabLoad()
         saveTabs()
     }
 
@@ -734,6 +737,7 @@ class MainActivity : Activity() {
                 }
                 renderTabs()
                 saveTabs()
+                finishQueuedTabLoad()
             }
         }
         w.webChromeClient = object : WebChromeClient() {
@@ -752,7 +756,36 @@ class MainActivity : Activity() {
         // Keep every tab's WebView attached; hide inactive views instead of destroying/reloading them.
         webHost.addView(w, FrameLayout.LayoutParams(-1, -1))
         w.visibility = if (tab.id == activeId) View.VISIBLE else View.INVISIBLE
-        w.loadUrl(tab.url)
+    }
+
+    private fun startNextTabLoad() {
+        if (tabLoadInProgress) return
+        while (tabLoadQueue.isNotEmpty()) {
+            val id = tabLoadQueue.removeFirst()
+            val tab = tabs.firstOrNull { it.id == id } ?: continue
+            val web = tab.web ?: continue
+            tabLoadInProgress = true
+            web.loadUrl(tab.url)
+            if (id == activeId) progress.visibility = View.VISIBLE
+            return
+        }
+    }
+
+    private fun finishQueuedTabLoad() {
+        if (!tabLoadInProgress) return
+        tabLoadInProgress = false
+        startNextTabLoad()
+    }
+
+    private fun refreshTabsSequentially() {
+        tabLoadQueue.clear()
+        tabs.forEach { tabLoadQueue.addLast(it.id) }
+        if (tabLoadInProgress) {
+            tabs.firstOrNull { it.id == activeId }?.web?.stopLoading()
+            tabLoadInProgress = false
+        }
+        startNextTabLoad()
+        Toast.makeText(this, "Refreshing tabs one by one", Toast.LENGTH_SHORT).show()
     }
 
     private fun activate(id: Int) {
@@ -780,7 +813,7 @@ class MainActivity : Activity() {
     private fun renderTabs() {
         if (!::tabStrip.isInitialized) return
         tabStrip.removeAllViews()
-        countLabel.text = tabs.size.toString() + " / " + maxTabs + " TABS"
+        countLabel.text = tabs.size.toString() + " / " + userTabLimit + " TABS"
         val activeTab = tabs.firstOrNull { it.id == activeId }
         tabNameLabel.text = activeTab?.let { "Tab " + (tabs.indexOf(it) + 1) } ?: "Tab 1"
         tabs.forEachIndexed { index, tab ->
