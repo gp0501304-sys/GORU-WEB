@@ -344,9 +344,9 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(57).toInt(), dp(34).toInt()).apply { rightMargin = dp(6) })
         countLabel = label("10 / 60 TABS", 10, ink, true)
         tabHeading.addView(countLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(5) })
-        loadingButton = button("0/0 LOADED", false) { refreshTabsSequentially() }.apply {
-            textSize = 8f
-            contentDescription = "Loaded tabs count. Tap to refresh all tabs one by one."
+        loadingButton = label("0/0 LOADED", 8, ink, true).apply {
+            gravity = Gravity.CENTER
+            contentDescription = "Loaded tabs progress"
         }
         tabHeading.addView(loadingButton, LinearLayout.LayoutParams(dp(78), dp(30)).apply { rightMargin = dp(5) })
         tabHeading.addView(button("LIVE", true) { showLiveUsers() }.apply {
