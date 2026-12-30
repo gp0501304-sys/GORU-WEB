@@ -389,15 +389,10 @@ class MainActivity : Activity() {
         val dock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(7).toInt(), dp(8).toInt(), dp(7).toInt(), dp(8).toInt())
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xF51D245C.toInt(), 0xF52E176B.toInt(), 0xF50D477A.toInt())
-            ).apply {
-                cornerRadius = dp(24).toFloat()
-                setStroke(2, 0xFFFFC857.toInt())
-            }
-            elevation = dp(16).toFloat()
+            // Transparent container: only the individual circular shortcut buttons are visible.
+            setPadding(0, 0, 0, 0)
+            setBackgroundColor(Color.TRANSPARENT)
+            elevation = 0f
             clipChildren = false
             clipToPadding = false
         }
@@ -414,26 +409,26 @@ class MainActivity : Activity() {
                 setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), 0x99000000.toInt())
                 setPadding(dp(3), dp(2), dp(3), dp(2))
                 background = GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
-                    cornerRadius = dp(17).toFloat()
-                    setStroke(dp(2), 0xFFFFE2A3.toInt())
+                    shape = GradientDrawable.OVAL
+                    setStroke(dp(1.5f).toInt().coerceAtLeast(1), 0xFFFFE2A3.toInt())
                 }
-                elevation = dp(7).toFloat()
+                elevation = dp(5).toFloat()
                 contentDescription = description
                 visibility = View.GONE
                 isAllCaps = true
                 setOnClickListener { action() }
             }
             dockActions.add(item)
-            dock.addView(item, LinearLayout.LayoutParams(dp(66), dp(54)).apply {
-                bottomMargin = dp(7)
+            dock.addView(item, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+                bottomMargin = dp(5)
             })
         }
 
-        addDockAction("↪ NEXT", "Switch to next browser tab", intArrayOf(0xFF00B4D8.toInt(), 0xFF0077B6.toInt()), 10f) { moveTab(1) }
-        addDockAction("JS  </>", "Open JavaScript editor", intArrayOf(0xFF8B5CF6.toInt(), 0xFF5B21B6.toInt()), 10f) { showJavaScriptEditor() }
-        addDockAction("CONTACT", "Open contact and social profile links", intArrayOf(0xFFFF5C8A.toInt(), 0xFFCF2778.toInt()), 9f) { showContactLinks() }
-        addDockAction("VPN", "Open NordVPN", intArrayOf(0xFFFF9F1C.toInt(), 0xFFE85D04.toInt()), 12f) { openVpnProvider("com.nordvpn.android", "NordVPN") }
-        addDockAction("▦ SHEET", "Open floating spreadsheet", intArrayOf(0xFF20C997.toInt(), 0xFF087F5B.toInt()), 10f) { showSpreadsheet() }
+        addDockAction("NEXT", "Switch to next browser tab", intArrayOf(0xFF00B4D8.toInt(), 0xFF0077B6.toInt()), 8.5f) { moveTab(1) }
+        addDockAction("JS", "Open JavaScript editor", intArrayOf(0xFF8B5CF6.toInt(), 0xFF5B21B6.toInt()), 10f) { showJavaScriptEditor() }
+        addDockAction("CONTACT", "Open contact and social profile links", intArrayOf(0xFFFF5C8A.toInt(), 0xFFCF2778.toInt()), 7f) { showContactLinks() }
+        addDockAction("VPN", "Open NordVPN", intArrayOf(0xFFFF9F1C.toInt(), 0xFFE85D04.toInt()), 9f) { openVpnProvider("com.nordvpn.android", "NordVPN") }
+        addDockAction("SHEET", "Open floating spreadsheet", intArrayOf(0xFF20C997.toInt(), 0xFF087F5B.toInt()), 8f) { showSpreadsheet() }
 
         val dockToggle = TextView(this).apply {
             text = "✦"
@@ -456,7 +451,7 @@ class MainActivity : Activity() {
                 contentDescription = if (dockExpanded) "Collapse floating shortcuts dock" else "Expand floating shortcuts dock"
             }
         }
-        dock.addView(dockToggle, LinearLayout.LayoutParams(dp(58), dp(58)))
+        dock.addView(dockToggle, LinearLayout.LayoutParams(dp(44), dp(44)))
         webHost.addView(dock, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.BOTTOM).apply {
             rightMargin = dp(14)
             bottomMargin = dp(16)
