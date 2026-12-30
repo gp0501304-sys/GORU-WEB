@@ -394,6 +394,7 @@ class MainActivity : Activity() {
         root.addView(webHost, LinearLayout.LayoutParams(-1, 0, 1f))
         // Colourful, high-contrast floating shortcut dock.
         val dock = LinearLayout(this).apply {
+            contentDescription = "GORU_FLOATING_DOCK"
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             // Transparent container: only the individual circular shortcut buttons are visible.
@@ -795,6 +796,18 @@ class MainActivity : Activity() {
         // Keep every tab's WebView attached; hide inactive views instead of destroying/reloading them.
         webHost.addView(w, FrameLayout.LayoutParams(-1, -1))
         w.visibility = if (tab.id == activeId) View.VISIBLE else View.INVISIBLE
+        // WebViews are added after the dock during startup and tab creation. Keep the dock
+        // above every page so webpage content can never cover its floating controls.
+        webHost.getChildAt(webHost.childCount - 1)?.let { added ->
+            if (added === w) {
+                val dockView = webHost.getChildAt(0)
+                // The dock is the first overlay child created by buildUi; re-add it last.
+                if (dockView !== w && dockView is LinearLayout && dockView.contentDescription == "GORU_FLOATING_DOCK") {
+                    webHost.removeView(dockView)
+                    webHost.addView(dockView)
+                }
+            }
+        }
     }
 
     private fun updateLoadingButton() {
