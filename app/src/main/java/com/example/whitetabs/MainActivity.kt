@@ -639,8 +639,7 @@ class MainActivity : Activity() {
         }
         val id = nextId++
         val previousTab = tabs.firstOrNull { it.id == activeId }
-        val defaultUrl = getSharedPreferences("browser", MODE_PRIVATE)
-            .getString("global_default_address", null)?.takeIf { it.isNotBlank() } ?: url
+        val defaultUrl = getDefaultAddress()?.takeIf { it.isNotBlank() } ?: url
         val tab = BrowserTab(
             id,
             "whitetabs_profile_" + id,
@@ -2373,7 +2372,7 @@ private fun openAccessibilitySettings() {
                 when (which) {
                     0 -> if (currentInput.isBlank()) Toast.makeText(this, "Enter an address first.", Toast.LENGTH_SHORT).show() else {
                         val target = normalizeAddress(currentInput)
-                        getSharedPreferences("browser", MODE_PRIVATE).edit().putString("global_default_address", target).apply()
+                        saveDefaultAddress(target)
                         tabs.forEach { tab -> tab.url = target; tab.web?.loadUrl(target) }
                         saveTabs()
                         Toast.makeText(this, "Default address applied to all tabs.", Toast.LENGTH_SHORT).show()
@@ -2389,7 +2388,7 @@ private fun openAccessibilitySettings() {
     }
 
     private fun showDefaultAddressManager() {
-        val prefs = getSharedPreferences("browser", MODE_PRIVATE)
+        val prefs = getSharedPreferences("browser_settings", MODE_PRIVATE)
         val input = EditText(this).apply {
             setSingleLine(true); hint = "https://example.com"
             setText(prefs.getString("global_default_address", "") ?: "")
@@ -2404,11 +2403,33 @@ private fun openAccessibilitySettings() {
         }
         AlertDialog.Builder(this).setTitle("DEFAULT ADDRESS").setView(panel)
             .setNegativeButton("CANCEL", null)
-            .setNeutralButton("CLEAR") { _, _ -> prefs.edit().remove("global_default_address").apply(); Toast.makeText(this, "Default address cleared.", Toast.LENGTH_SHORT).show() }
+            .setNeutralButton("CLEAR") { _, _ -> prefs.edit().remove("global_default_address").apply(); getSharedPreferences("browser", MODE_PRIVATE).edit().remove("global_default_address").apply(); Toast.makeText(this, "Default address cleared.", Toast.LENGTH_SHORT).show() }
             .setPositiveButton("SAVE") { _, _ ->
                 val value = input.text.toString().trim()
-                if (value.isNotBlank()) { prefs.edit().putString("global_default_address", normalizeAddress(value)).apply(); Toast.makeText(this, "Default address saved for new tabs.", Toast.LENGTH_SHORT).show() }
+                if (value.isNotBlank()) { saveDefaultAddress(normalizeAddress(value)); Toast.makeText(this, "Default address saved for new tabs.", Toast.LENGTH_SHORT).show() }
             }.show()
+    }
+
+    // Keep the default address in a dedicated settings store, separate from tab/site data.
+    // Migrate existing installations from the older browser preferences without losing the value.
+    private fun getDefaultAddress(): String? {
+        val settings = getSharedPreferences("browser_settings", MODE_PRIVATE)
+        val saved = settings.getString("global_default_address", null)
+        if (!saved.isNullOrBlank()) return saved
+        val legacy = getSharedPreferences("browser", MODE_PRIVATE)
+            .getString("global_default_address", null)
+        if (!legacy.isNullOrBlank()) {
+            settings.edit().putString("global_default_address", legacy).apply()
+            return legacy
+        }
+        return null
+    }
+
+    private fun saveDefaultAddress(value: String) {
+        getSharedPreferences("browser_settings", MODE_PRIVATE).edit()
+            .putString("global_default_address", value).apply()
+        getSharedPreferences("browser", MODE_PRIVATE).edit()
+            .putString("global_default_address", value).apply()
     }
 
     private fun normalizeAddress(raw: String): String = when {
