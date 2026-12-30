@@ -8,19 +8,34 @@ android {
     namespace = "com.example.whitetabs"
     compileSdk = 35
 
+    signingConfigs {
+        create("release") {
+            storeFile = file("goru-web-release.jks")
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+            keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+        }
+    }
+
     defaultConfig {
         applicationId = "com.example.whitetabs"
         minSdk = 24
         targetSdk = 34
-        versionCode = 14
-        versionName = "3.8"
+        versionCode = 15
+        versionName = "3.9"
+    }
+
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
     }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
 }
 
 kotlin {
