@@ -100,12 +100,12 @@ class MainActivity : Activity() {
     private lateinit var address: EditText
     private lateinit var countLabel: TextView
     private lateinit var progress: ProgressBar
-    private val navy = Color.rgb(17, 25, 45)
-    private val navy2 = Color.rgb(28, 39, 67)
-    private val accent = Color.rgb(111, 92, 255)
-    private val ink = Color.rgb(30, 38, 57)
-    private val muted = Color.rgb(116, 126, 148)
-    private val pale = Color.rgb(243, 245, 251)
+    private val navy = Color.rgb(12, 16, 34)
+    private val navy2 = Color.rgb(34, 38, 75)
+    private val accent = Color.rgb(124, 92, 255)
+    private val ink = Color.rgb(29, 34, 58)
+    private val muted = Color.rgb(119, 126, 157)
+    private val pale = Color.rgb(241, 242, 250)
     private val dp: Float get() = resources.displayMetrics.density
 
     private val presenceHandler = Handler(Looper.getMainLooper())
@@ -138,8 +138,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
-        window.statusBarColor = navy
-        window.navigationBarColor = Color.rgb(12, 18, 34)
+        window.statusBarColor = Color.rgb(12, 16, 34)
+        window.navigationBarColor = Color.rgb(8, 11, 25)
         window.decorView.systemUiVisibility = 0
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             showUnsupported()
@@ -214,14 +214,14 @@ class MainActivity : Activity() {
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(247, 248, 252))
+            setBackgroundColor(Color.rgb(239, 241, 250))
         }
 
         val addressRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(8))
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(250, 250, 255))
         }
         address = EditText(this).apply {
             textSize = 14f
@@ -231,7 +231,7 @@ class MainActivity : Activity() {
             setHintTextColor(muted)
             imeOptions = EditorInfo.IME_ACTION_GO
             setPadding(dp(13).toInt(), 0, dp(10).toInt(), 0)
-            background = rounded(pale, 14)
+            background = gradient(intArrayOf(Color.rgb(247, 246, 255), Color.rgb(231, 235, 255)), 16)
             setOnEditorActionListener { _, action, event ->
                 if (action == EditorInfo.IME_ACTION_GO || event?.keyCode == KeyEvent.KEYCODE_ENTER) { navigate(); true } else false
             }
@@ -343,14 +343,14 @@ class MainActivity : Activity() {
         tabScroll.addView(tabStrip)
         root.addView(tabScroll, LinearLayout.LayoutParams(-1, dp(76).toInt()))
 
-        webHost = FrameLayout(this).apply { setBackgroundColor(Color.WHITE) }
+        webHost = FrameLayout(this).apply { setBackgroundColor(Color.rgb(250, 250, 255)) }
         root.addView(webHost, LinearLayout.LayoutParams(-1, 0, 1f))
         // Five floating shortcuts are grouped into one expandable bottom-right dock.
         val dock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(5), dp(5), dp(5), dp(5))
-            background = rounded(0xCCFFFFFF.toInt(), 20)
+            background = gradient(intArrayOf(0xF21B2040.toInt(), 0xF52C3260.toInt()), 22)
             elevation = dp(12).toFloat()
         }
         val dockActions = mutableListOf<TextView>()
@@ -437,7 +437,7 @@ class MainActivity : Activity() {
             setTextColor(ink)
             setPadding(dp(14), dp(12), dp(14), dp(12))
             setTextIsSelectable(true)
-            background = rounded(pale, 12)
+            background = gradient(intArrayOf(Color.rgb(247, 246, 255), Color.rgb(231, 235, 255)), 16)
         }
         val scroll = ScrollView(this).apply {
             addView(cookieView)
@@ -474,7 +474,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = rounded(pale, 14)
+            background = gradient(intArrayOf(Color.rgb(247, 246, 255), Color.rgb(231, 235, 255)), 16)
             isClickable = true
             isFocusable = true
             setOnClickListener {
@@ -519,7 +519,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = rounded(pale, 14)
+            background = gradient(intArrayOf(Color.rgb(247, 246, 255), Color.rgb(231, 235, 255)), 16)
             isClickable = true
             isFocusable = true
             setOnClickListener {
@@ -583,12 +583,12 @@ class MainActivity : Activity() {
         textSize = if (text.length > 4) 11f else 19f
         typeface = Typeface.DEFAULT_BOLD
         gravity = Gravity.CENTER
-        setTextColor(if (primary) Color.WHITE else ink)
-        background = rounded(if (primary) accent else pale, 12)
+        setTextColor(if (primary) Color.WHITE else Color.rgb(62, 67, 102))
+        background = if (primary) gradient(intArrayOf(Color.rgb(124, 92, 255), Color.rgb(48, 160, 235)), 14) else gradient(intArrayOf(Color.rgb(248, 248, 255), Color.rgb(226, 231, 250)), 14)
         setOnClickListener { action() }
     }
 
-    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
+    private fun gradient(colors: IntArray, radius: Int) = GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply { cornerRadius = dp(radius).toFloat() }\n\n    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
         setColor(color)
         cornerRadius = dp(radius).toFloat()
     }
@@ -640,7 +640,7 @@ class MainActivity : Activity() {
         android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
         w.settings.javaScriptCanOpenWindowsAutomatically = false
         w.settings.setSupportMultipleWindows(false)
-        w.setBackgroundColor(Color.WHITE)
+        w.setBackgroundColor(Color.rgb(250, 250, 255))
         w.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 if (tab.id == activeId) {
@@ -727,7 +727,7 @@ class MainActivity : Activity() {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(9), dp(5), dp(7), dp(4))
-                background = rounded(if (tab.id == activeId) Color.rgb(235, 232, 255) else Color.WHITE, 13)
+                background = if (tab.id == activeId) gradient(intArrayOf(Color.rgb(124, 92, 255), Color.rgb(55, 157, 235)), 16) else gradient(intArrayOf(Color.rgb(255, 255, 255), Color.rgb(235, 238, 250)), 16)
                 elevation = dp(2).toFloat()
                 setOnClickListener { activate(tab.id) }
             }
@@ -3385,7 +3385,7 @@ private fun openAccessibilitySettings() {
             hint = "Write a message…"
             maxLines = 3
             setPadding(dp(10), dp(8), dp(10), dp(8))
-            background = rounded(pale, 12)
+            background = gradient(intArrayOf(Color.rgb(247, 246, 255), Color.rgb(231, 235, 255)), 16)
         }
         composer.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
         composer.addView(button("SEND", true) {
