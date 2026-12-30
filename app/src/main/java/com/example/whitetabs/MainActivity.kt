@@ -356,10 +356,10 @@ class MainActivity : Activity() {
             isHorizontalScrollBarEnabled = true
             isFillViewport = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-            fadingEdgeLength = dp(18)
+            setFadingEdgeLength(dp(18))
             isHorizontalFadingEdgeEnabled = true
         }
-        headingScroller.addView(tabHeading, HorizontalScrollView.LayoutParams(-2, -2))
+        headingScroller.addView(tabHeading, ViewGroup.LayoutParams(-2, -2))
         root.addView(headingScroller, LinearLayout.LayoutParams(-1, dp(44)))
         tabScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         tabStrip = LinearLayout(this).apply {
