@@ -698,6 +698,11 @@ class MainActivity : Activity() {
         // Assign profile before touching WebView settings: this isolates cookies and origin storage.
         WebViewCompat.setProfile(w, tab.profile)
         w.settings.javaScriptEnabled = true
+        // Let Android deprioritize hidden tabs so a large tab collection is less likely to
+        // exhaust the shared WebView renderer while the active page is loading.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
+        }
         w.settings.domStorageEnabled = true
         w.settings.databaseEnabled = true
         w.settings.loadsImagesAutomatically = true
@@ -724,6 +729,30 @@ class MainActivity : Activity() {
                     }
                     finishQueuedTabLoad(tab.id)
                 }
+            }
+            override fun onRenderProcessGone(view: WebView?, detail: android.webkit.RenderProcessGoneDetail?): Boolean {
+                // A renderer can be reclaimed by Android under memory pressure, especially
+                // when many independent tabs are open. Consume the callback and rebuild only
+                // the affected tab instead of allowing the whole app process to exit.
+                val crashedView = view ?: return true
+                val shouldReload = tab.id == activeId ||
+                    (tabLoadInProgress && currentQueuedTabId == tab.id)
+                (crashedView.parent as? ViewGroup)?.removeView(crashedView)
+                crashedView.destroy()
+                if (tab.web === crashedView) tab.web = null
+                loadedTabIds.remove(tab.id)
+                updateLoadingButton()
+                if (!isFinishing && tabs.any { it.id == tab.id }) {
+                    createWeb(tab)
+                    if (shouldReload) {
+                        tab.web?.post { tab.web?.loadUrl(tab.url) }
+                    }
+                }
+                if (tab.id == activeId) {
+                    progress.visibility = if (shouldReload) View.VISIBLE else View.GONE
+                    Toast.makeText(this@MainActivity, "A tab renderer restarted. Reloading this tab.", Toast.LENGTH_LONG).show()
+                }
+                return true
             }
             override fun onReceivedHttpError(view: WebView?, request: android.webkit.WebResourceRequest?, response: android.webkit.WebResourceResponse?) {
                 if (request?.isForMainFrame == true && tab.id == activeId && (response?.statusCode ?: 200) >= 400) {
