@@ -50,3 +50,5 @@ dependencies {
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-database")
 }
+
+// GORU WEB 4.1 contrast-focused visual refresh build.
