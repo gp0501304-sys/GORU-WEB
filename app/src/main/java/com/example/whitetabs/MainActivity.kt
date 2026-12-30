@@ -417,7 +417,7 @@ class MainActivity : Activity() {
                 setPadding(dp(3).toInt(), dp(2).toInt(), dp(3).toInt(), dp(2).toInt())
                 background = GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
                     shape = GradientDrawable.OVAL
-                    setStroke(dp(1.5f).toInt().coerceAtLeast(1), 0xFFFFE2A3.toInt())
+                    setStroke(dp(2), 0xFFFFE2A3.toInt())
                 }
                 elevation = dp(5).toFloat()
                 contentDescription = description
