@@ -395,8 +395,19 @@ class MainActivity : Activity() {
         tabScroll.addView(tabStrip, ViewGroup.LayoutParams(-2, -2))
         root.addView(tabScroll, LinearLayout.LayoutParams(-1, dp(108).toInt()))
 
-        webHost = FrameLayout(this).apply { setBackgroundColor(Color.rgb(250, 250, 255)) }
-        root.addView(webHost, LinearLayout.LayoutParams(-1, 0, 1f))
+        // Keep browser pages and the floating dock in separate sibling layers.
+        // WebView surfaces can draw above overlays hosted inside their own FrameLayout.
+        val browserLayer = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+        }
+        webHost = FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(250, 250, 255))
+            clipChildren = false
+            clipToPadding = false
+        }
+        browserLayer.addView(webHost, FrameLayout.LayoutParams(-1, -1))
+        root.addView(browserLayer, LinearLayout.LayoutParams(-1, 0, 1f))
         // Colourful, high-contrast floating shortcut dock.
         val dock = LinearLayout(this).apply {
             contentDescription = "GORU_FLOATING_DOCK"
@@ -465,7 +476,8 @@ class MainActivity : Activity() {
             }
         }
         dock.addView(dockToggle, LinearLayout.LayoutParams(dp(54), dp(54)))
-        webHost.addView(dock, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.BOTTOM).apply {
+        // Dock is a sibling above the WebView host, so switching pages cannot cover it.
+        browserLayer.addView(dock, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.BOTTOM).apply {
             rightMargin = dp(14)
             bottomMargin = dp(16)
         })
