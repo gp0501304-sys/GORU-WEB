@@ -91,8 +91,8 @@ class MainActivity : Activity() {
     private var pendingAutoClickImport: ((List<TaskAction>) -> Unit)? = null
     private var nextId = 11
     private val defaultTabs = 10
-    private val maxTabs = 70
-    private var userTabLimit = 70
+    private val maxTabs = 60
+    private var userTabLimit = 60
     private val tabLoadQueue = java.util.ArrayDeque<Int>()
     private var tabLoadInProgress = false
     private var hasResumedOnce = false
@@ -206,8 +206,7 @@ class MainActivity : Activity() {
         saveTabs()
         // Only load tabs whose WebView state could not be restored. Restored tabs
         // keep their page, scroll position and back/forward history without a forced reload.
-        tabs.filter { !restoredTabIds.contains(it.id) }.forEach { tabLoadQueue.addLast(it.id) }
-        startNextTabLoad()
+        tabs.filter { !restoredTabIds.contains(it.id) }.forEach { tab -> tab.web?.loadUrl(tab.url) }
         getSharedPreferences("browser", MODE_PRIVATE)
             .registerOnSharedPreferenceChangeListener(cloudBackupListener)
         initializeLiveCommunity()
@@ -707,8 +706,7 @@ class MainActivity : Activity() {
         tabs.add(tab)
         createWeb(tab)
         activate(id)
-        tabLoadQueue.addLast(id)
-        startNextTabLoad()
+        tab.web?.loadUrl(tab.url)
         saveTabs()
     }
 
@@ -846,10 +844,10 @@ class MainActivity : Activity() {
         if (!::loadingButton.isInitialized) return
         val loaded = loadedTabIds.count { id -> tabs.any { it.id == id } }
         val total = tabs.size
-        val loading = tabLoadInProgress || tabLoadQueue.isNotEmpty()
+        val loading = loaded < total
         loadingButton.text = if (loading) "LOADING $loaded/$total" else "$loaded/$total LOADED"
         loadingButton.contentDescription = "$loaded of $total tabs loaded" +
-            if (loading) ". Loading tabs one by one. Tap to refresh all tabs." else ". Tap to refresh all tabs."
+            if (loading) ". Tabs are loading. Tap to refresh all tabs." else ". Tap to refresh all tabs."
     }
 
     private fun startNextTabLoad() {
@@ -887,7 +885,7 @@ class MainActivity : Activity() {
         }
         startNextTabLoad()
         updateLoadingButton()
-        Toast.makeText(this, "Refreshing tabs one by one", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Refreshing all tabs", Toast.LENGTH_SHORT).show()
     }
 
     private fun activate(id: Int) {
@@ -1067,20 +1065,14 @@ class MainActivity : Activity() {
 
     private fun clearAllProfiles(index: Int) {
         if (index >= tabs.size) {
-            // Queue the post-clear navigation through the existing one-at-a-time loader.
-            // This avoids starting many simultaneous page loads after clearing profiles.
-            tabLoadQueue.clear()
-            tabLoadInProgress = false
-            currentQueuedTabId = -1
             loadedTabIds.clear()
             tabs.forEach { tab ->
                 tab.url = "https://www.instagram.com/accounts/login/?mtn"
-                tabLoadQueue.addLast(tab.id)
+                tab.web?.loadUrl(tab.url)
             }
             clearingAll = false
             updateLoadingButton()
-            startNextTabLoad()
-            Toast.makeText(this, "All " + tabs.size + " tabs cleared. Reloading tabs one by one.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "All " + tabs.size + " tabs cleared. Reloading tabs.", Toast.LENGTH_LONG).show()
             return
         }
         val tab = tabs[index]
@@ -2682,7 +2674,7 @@ private fun openAccessibilitySettings() {
         val tabLimitRef = liveDatabase.getReference("deviceAccess").child(deviceId).child("tabLimit")
         tabLimitRef.addValueEventListener(object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
-                userTabLimit = (snapshot.getValue(Int::class.java) ?: 70).coerceIn(1, 70)
+                userTabLimit = (snapshot.getValue(Int::class.java) ?: 60).coerceIn(1, 60)
                 if (::countLabel.isInitialized) renderTabs()
                 if (tabs.size > userTabLimit) Toast.makeText(this@MainActivity, "Administrator changed your tab limit to " + userTabLimit + ". Existing tabs remain open.", Toast.LENGTH_LONG).show()
             }
@@ -3899,33 +3891,9 @@ private fun openAccessibilitySettings() {
 
     override fun onResume() {
         super.onResume()
-        // WebView timers and renderer work may be throttled while Android backgrounds
-        // the activity. Resume every independent tab and recover the sequential queue.
+        // Resume each independent WebView without stopping or restarting its navigation.
         tabs.forEach { it.web?.onResume() }
-        if (hasResumedOnce) {
-            if (tabLoadInProgress) {
-                val interruptedId = currentQueuedTabId
-                val interruptedTab = tabs.firstOrNull { it.id == interruptedId }
-                interruptedTab?.web?.stopLoading()
-                tabLoadInProgress = false
-                currentQueuedTabId = -1
-                if (interruptedTab != null && !loadedTabIds.contains(interruptedId)) {
-                    if (!tabLoadQueue.contains(interruptedId)) tabLoadQueue.addFirst(interruptedId)
-                }
-            }
-            // Recover any tab left unstarted if Android interrupted loading in background.
-            tabs.forEach { tab ->
-                if (!loadedTabIds.contains(tab.id) &&
-                    !(tabLoadInProgress && currentQueuedTabId == tab.id) &&
-                    !tabLoadQueue.contains(tab.id)) {
-                    tabLoadQueue.addLast(tab.id)
-                }
-            }
-            updateLoadingButton()
-            startNextTabLoad()
-        } else {
-            hasResumedOnce = true
-        }
+        updateLoadingButton()
     }
 
     override fun onStart() {
