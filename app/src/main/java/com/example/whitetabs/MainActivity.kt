@@ -389,7 +389,7 @@ class MainActivity : Activity() {
         val dock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(7), dp(8), dp(7), dp(8))
+            setPadding(dp(7).toInt(), dp(8).toInt(), dp(7).toInt(), dp(8).toInt())
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(0xF51D245C.toInt(), 0xF52E176B.toInt(), 0xF50D477A.toInt())
