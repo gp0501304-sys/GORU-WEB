@@ -21,8 +21,8 @@ android {
         applicationId = "com.example.whitetabs"
         minSdk = 24
         targetSdk = 34
-        versionCode = 24
-        versionName = "4.8"
+        versionCode = 25
+        versionName = "4.9"
     }
 
     buildTypes {
@@ -51,4 +51,4 @@ dependencies {
     implementation("com.google.firebase:firebase-database")
 }
 
-// GORU WEB 4.8: confirmation prompt before closing browser tabs.
+// GORU WEB 4.9: per-device tab limits up to 100 and sequential page loading.
