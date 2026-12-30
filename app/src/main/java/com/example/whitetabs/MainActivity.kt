@@ -214,14 +214,14 @@ class MainActivity : Activity() {
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = gradient(intArrayOf(Color.rgb(241, 244, 255), Color.rgb(226, 232, 250)), 0)
+            background = gradient(intArrayOf(Color.rgb(8, 12, 31), Color.rgb(24, 25, 61), Color.rgb(34, 23, 75)), 0)
         }
 
         val addressRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(10), dp(12), dp(8))
-            setBackgroundColor(Color.rgb(250, 250, 255))
+            background = gradient(intArrayOf(Color.rgb(13, 18, 43), Color.rgb(27, 31, 68)), 18)
         }
         address = EditText(this).apply {
             textSize = 14f
@@ -313,7 +313,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), dp(4), dp(12), dp(2))
         }
-        tabNameLabel = label("New tab", 11, muted, true)
+        tabNameLabel = label("New tab", 11, Color.WHITE, true)
         tabHeading.addView(tabNameLabel, LinearLayout.LayoutParams(0, -2, 1f))
         tabHeading.addView(button("‹ PREV", false) { moveTab(-1) }.apply {
             textSize = 10f
@@ -323,7 +323,7 @@ class MainActivity : Activity() {
             textSize = 10f
             contentDescription = "Go to next tab"
         }, LinearLayout.LayoutParams(dp(57).toInt(), dp(34).toInt()).apply { rightMargin = dp(6) })
-        countLabel = label("10 / 60 TABS", 10, muted, true)
+        countLabel = label("10 / 60 TABS", 10, Color.WHITE, true)
         tabHeading.addView(countLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
         tabHeading.addView(button("LIVE", true) { showLiveUsers() }.apply {
             textSize = 10f
