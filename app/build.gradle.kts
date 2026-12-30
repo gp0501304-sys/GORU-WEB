@@ -21,8 +21,8 @@ android {
         applicationId = "com.example.whitetabs"
         minSdk = 24
         targetSdk = 34
-        versionCode = 22
-        versionName = "4.6"
+        versionCode = 23
+        versionName = "4.7"
     }
 
     buildTypes {
@@ -51,4 +51,4 @@ dependencies {
     implementation("com.google.firebase:firebase-database")
 }
 
-// GORU WEB 4.6: expanded high-contrast tab cards and colourful interface polish.
+// GORU WEB 4.7: colourful floating dock with highlighted, high-contrast shortcut buttons.
