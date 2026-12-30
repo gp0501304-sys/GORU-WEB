@@ -712,9 +712,12 @@ class MainActivity : Activity() {
                 }
             }
             override fun onReceivedError(view: WebView?, request: android.webkit.WebResourceRequest?, error: android.webkit.WebResourceError?) {
-                if (request?.isForMainFrame == true && tab.id == activeId) {
-                    progress.visibility = View.GONE
-                    Toast.makeText(this@MainActivity, "Page load failed: " + (error?.description?.toString() ?: "network error"), Toast.LENGTH_LONG).show()
+                if (request?.isForMainFrame == true) {
+                    if (tab.id == activeId) {
+                        progress.visibility = View.GONE
+                        Toast.makeText(this@MainActivity, "Page load failed: " + (error?.description?.toString() ?: "network error"), Toast.LENGTH_LONG).show()
+                    }
+                    finishQueuedTabLoad()
                 }
             }
             override fun onReceivedHttpError(view: WebView?, request: android.webkit.WebResourceRequest?, response: android.webkit.WebResourceResponse?) {
