@@ -839,16 +839,26 @@ class MainActivity : Activity() {
 
     private fun closeTab(id: Int) {
         val t = tabs.firstOrNull { it.id == id } ?: return
-        webHost.removeView(t.web)
-        t.web?.stopLoading()
-        t.web?.destroy()
-        tabs.remove(t)
-        if (tabs.isEmpty()) {
-            activeId = -1
-            addTab("https://www.instagram.com/accounts/login/?mtn")
-        } else if (activeId == id) activate(tabs.first().id)
-        renderTabs()
-        saveTabs()
+        val tabNumber = tabs.indexOf(t) + 1
+        AlertDialog.Builder(this)
+            .setTitle("CLOSE TAB $tabNumber?")
+            .setMessage("Are you sure you want to close TAB $tabNumber? This tab will be removed from your open tabs.")
+            .setNegativeButton("CANCEL", null)
+            .setPositiveButton("CLOSE TAB") { _, _ ->
+                // Re-check the tab because the dialog may have remained open while tabs changed.
+                val current = tabs.firstOrNull { it.id == id } ?: return@setPositiveButton
+                webHost.removeView(current.web)
+                current.web?.stopLoading()
+                current.web?.destroy()
+                tabs.remove(current)
+                if (tabs.isEmpty()) {
+                    activeId = -1
+                    addTab("https://www.instagram.com/accounts/login/?mtn")
+                } else if (activeId == id) activate(tabs.first().id)
+                renderTabs()
+                saveTabs()
+            }
+            .show()
     }
 
     private fun clearTab(id: Int) {
