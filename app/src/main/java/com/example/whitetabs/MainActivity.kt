@@ -95,6 +95,7 @@ class MainActivity : Activity() {
     private var userTabLimit = 100
     private val tabLoadQueue = java.util.ArrayDeque<Int>()
     private var tabLoadInProgress = false
+    private var currentQueuedTabId = -1
     private var sequenceAllTabsEnabled = false
     private lateinit var tabStrip: LinearLayout
     private lateinit var tabScroll: HorizontalScrollView
@@ -717,7 +718,7 @@ class MainActivity : Activity() {
                         progress.visibility = View.GONE
                         Toast.makeText(this@MainActivity, "Page load failed: " + (error?.description?.toString() ?: "network error"), Toast.LENGTH_LONG).show()
                     }
-                    finishQueuedTabLoad()
+                    finishQueuedTabLoad(tab.id)
                 }
             }
             override fun onReceivedHttpError(view: WebView?, request: android.webkit.WebResourceRequest?, response: android.webkit.WebResourceResponse?) {
@@ -740,7 +741,7 @@ class MainActivity : Activity() {
                 }
                 renderTabs()
                 saveTabs()
-                finishQueuedTabLoad()
+                finishQueuedTabLoad(tab.id)
             }
         }
         w.webChromeClient = object : WebChromeClient() {
@@ -768,15 +769,17 @@ class MainActivity : Activity() {
             val tab = tabs.firstOrNull { it.id == id } ?: continue
             val web = tab.web ?: continue
             tabLoadInProgress = true
+            currentQueuedTabId = id
             web.loadUrl(tab.url)
             if (id == activeId) progress.visibility = View.VISIBLE
             return
         }
     }
 
-    private fun finishQueuedTabLoad() {
-        if (!tabLoadInProgress) return
+    private fun finishQueuedTabLoad(id: Int) {
+        if (!tabLoadInProgress || currentQueuedTabId != id) return
         tabLoadInProgress = false
+        currentQueuedTabId = -1
         startNextTabLoad()
     }
 
@@ -784,8 +787,9 @@ class MainActivity : Activity() {
         tabLoadQueue.clear()
         tabs.forEach { tabLoadQueue.addLast(it.id) }
         if (tabLoadInProgress) {
-            tabs.firstOrNull { it.id == activeId }?.web?.stopLoading()
+            tabs.firstOrNull { it.id == currentQueuedTabId }?.web?.stopLoading()
             tabLoadInProgress = false
+            currentQueuedTabId = -1
         }
         startNextTabLoad()
         Toast.makeText(this, "Refreshing tabs one by one", Toast.LENGTH_SHORT).show()
