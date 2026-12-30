@@ -153,6 +153,10 @@ class MainActivity : Activity() {
         // Restore every saved tab (including tabs added by the user) after app restart.
         // Only create the original ten starter tabs on a first launch with no saved session.
         val savedCount = p.getInt("count", 0)
+        // Use the permanently saved default address when creating the starter tabs
+        // on a fresh install. Existing saved tabs retain their individual URLs.
+        val startupDefaultUrl = getDefaultAddress()?.takeIf { it.isNotBlank() }
+            ?: "https://www.instagram.com/accounts/login/?mtn"
         if (savedCount > 0) {
             for (index in 0 until savedCount.coerceAtMost(maxTabs)) {
                 val id = p.getInt("id_" + index, index + 1)
@@ -172,7 +176,7 @@ class MainActivity : Activity() {
             for (id in 1..defaultTabs) {
                 val tab = BrowserTab(
                     id, "whitetabs_profile_" + id,
-                    url = "https://www.instagram.com/accounts/login/?mtn",
+                    url = startupDefaultUrl,
                     jsEnabled = p.getBoolean("js_" + id, true),
                     jsAutoRun = p.getBoolean("js_auto_" + id, true)
                 )
