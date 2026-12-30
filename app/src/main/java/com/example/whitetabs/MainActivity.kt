@@ -823,14 +823,14 @@ class MainActivity : Activity() {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(11), dp(7), dp(9), dp(7))
-                background = if (selected) gradient(intArrayOf(Color.rgb(104, 55, 232), Color.rgb(0, 145, 219), Color.rgb(0, 174, 166)), 18)
-                    else gradient(intArrayOf(Color.rgb(255, 205, 224), Color.rgb(190, 224, 255), Color.rgb(220, 204, 255)), 18)
+                setPadding(dp(7), dp(5), dp(7), dp(5))
+                background = if (selected) gradient(intArrayOf(Color.rgb(104, 55, 232), Color.rgb(0, 145, 219), Color.rgb(0, 174, 166)), 14)
+                    else gradient(intArrayOf(Color.rgb(255, 205, 224), Color.rgb(190, 224, 255), Color.rgb(220, 204, 255)), 14)
                 elevation = dp(5).toFloat()
                 setOnClickListener { activate(tab.id) }
             }
             val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            val tabLabel = label("TAB " + (index + 1), 13, if (selected) Color.WHITE else Color.rgb(35, 39, 68), true).apply {
+            val tabLabel = label("TAB " + (index + 1), 11, if (selected) Color.WHITE else Color.rgb(35, 39, 68), true).apply {
                 letterSpacing = 0.045f
                 setShadowLayer(1f, 0f, 1f, 0x55000000)
             }
@@ -844,28 +844,28 @@ class MainActivity : Activity() {
                 contentDescription = "Close tab " + (index + 1)
                 setOnClickListener { closeTab(tab.id) }
             }
-            top.addView(close, LinearLayout.LayoutParams(dp(28), dp(28)))
+            top.addView(close, LinearLayout.LayoutParams(dp(22), dp(22)))
             card.addView(top)
-            val pageTitle = label(tab.title.ifBlank { "New tab" }.take(18), 12, if (selected) Color.WHITE else Color.rgb(43, 48, 82), true).apply {
+            val pageTitle = label(tab.title.ifBlank { "New tab" }.take(18), 10, if (selected) Color.WHITE else Color.rgb(43, 48, 82), true).apply {
                 setShadowLayer(1f, 0f, 1f, 0x55000000)
                 maxLines = 1
             }
-            card.addView(pageTitle, LinearLayout.LayoutParams(-1, dp(25)))
+            card.addView(pageTitle, LinearLayout.LayoutParams(-1, dp(19)))
             val clear = TextView(this).apply {
                 text = "⌫  CLEAR DATA"
-                textSize = 10f
+                textSize = 8f
                 typeface = Typeface.create("sans-serif", Typeface.BOLD)
                 letterSpacing = 0.015f
                 setTextColor(Color.rgb(153, 25, 59))
                 gravity = Gravity.CENTER
                 background = gradient(intArrayOf(Color.rgb(255, 226, 233), Color.rgb(255, 193, 211)), 11)
-                minHeight = dp(29).toInt()
+                minHeight = dp(22).toInt()
                 setPadding(dp(5), dp(2), dp(5), dp(2))
                 contentDescription = "Clear browsing data for tab " + (index + 1)
                 setOnClickListener { clearTab(tab.id) }
             }
-            card.addView(clear, LinearLayout.LayoutParams(-1, dp(29)).apply { topMargin = dp(3) })
-            tabStrip.addView(card, LinearLayout.LayoutParams(dp(148), dp(91)).apply { rightMargin = dp(9) })
+            card.addView(clear, LinearLayout.LayoutParams(-1, dp(22)).apply { topMargin = dp(2) })
+            tabStrip.addView(card, LinearLayout.LayoutParams(dp(120), dp(72)).apply { rightMargin = dp(7) })
         }
         // Keep the selected tab card visible even when it is beyond the initial viewport.
         val activeIndex = tabs.indexOfFirst { it.id == activeId }
