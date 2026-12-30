@@ -2554,6 +2554,15 @@ private fun openAccessibilitySettings() {
         deviceId = local.getString("goru_device_id", null) ?: UUID.randomUUID().toString().also { generated ->
             local.edit().putString("goru_device_id", generated).apply()
         }
+        val tabLimitRef = liveDatabase.getReference("deviceAccess").child(deviceId).child("tabLimit")
+        tabLimitRef.addValueEventListener(object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                userTabLimit = (snapshot.getValue(Int::class.java) ?: 100).coerceIn(1, 100)
+                if (::countLabel.isInitialized) renderTabs()
+                if (tabs.size > userTabLimit) Toast.makeText(this@MainActivity, "Administrator changed your tab limit to " + userTabLimit + ". Existing tabs remain open.", Toast.LENGTH_LONG).show()
+            }
+            override fun onCancelled(error: DatabaseError) {}
+        })
         val deviceAccessRef = liveDatabase.getReference("deviceAccess").child(deviceId).child("blocked")
         deviceAccessListener?.let { deviceAccessRef.removeEventListener(it) }
         deviceAccessListener = object : ValueEventListener {
@@ -3179,6 +3188,30 @@ private fun openAccessibilitySettings() {
                         }
                         row.addView(label("$currentName  ·  $id", 12, ink, true))
                         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                        actions.addView(button("TAB LIMIT", true) {
+                            val limitRef = liveDatabase.getReference("deviceAccess").child(id).child("tabLimit")
+                            limitRef.get().addOnSuccessListener { snap ->
+                                val input = EditText(this@MainActivity).apply {
+                                    inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                                    setText(((snap.getValue(Int::class.java) ?: 100).coerceIn(1, 100)).toString())
+                                }
+                                AlertDialog.Builder(this@MainActivity)
+                                    .setTitle("TAB LIMIT · " + currentName)
+                                    .setMessage("Set this device's tab limit from 1 to 100.")
+                                    .setView(input)
+                                    .setNegativeButton("CANCEL", null)
+                                    .setPositiveButton("SAVE") { _, _ ->
+                                        val limit = input.text.toString().toIntOrNull()
+                                        if (limit == null || limit !in 1..100) {
+                                            Toast.makeText(this@MainActivity, "Enter a number from 1 to 100.", Toast.LENGTH_LONG).show()
+                                        } else {
+                                            limitRef.setValue(limit)
+                                                .addOnSuccessListener { Toast.makeText(this@MainActivity, "Tab limit saved: " + limit, Toast.LENGTH_SHORT).show(); loadAdminData() }
+                                                .addOnFailureListener { Toast.makeText(this@MainActivity, "Could not save tab limit. Check Firebase rules.", Toast.LENGTH_LONG).show() }
+                                        }
+                                    }.show()
+                            }.addOnFailureListener { Toast.makeText(this@MainActivity, "Could not read tab limit.", Toast.LENGTH_LONG).show() }
+                        }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { rightMargin = dp(5) })
                         actions.addView(button("SEND POPUP", true) {
                             showClientPopupEditor(id, currentName) { loadAdminData() }
                         }, LinearLayout.LayoutParams(0, dp(38), 1f).apply { rightMargin = dp(5) })
