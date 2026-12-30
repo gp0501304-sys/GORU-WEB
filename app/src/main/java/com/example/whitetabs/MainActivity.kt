@@ -207,7 +207,7 @@ class MainActivity : Activity() {
             setPadding(28, 28, 28, 28)
             setBackgroundColor(navy)
         }
-        root.addView(label("Separate cookie profiles are not supported by this device's Android System WebView. Update Android System WebView or Chrome and reopen WhiteTabs.", 17, Color.WHITE))
+        root.addView(label("Separate cookie profiles are not supported by this device's Android System WebView. Update Android System WebView or Chrome and reopen GORU WEB.", 17, ink))
         setContentView(root)
     }
 
@@ -285,7 +285,7 @@ class MainActivity : Activity() {
         val sequenceToggle = TextView(this).apply {
             text = if (getSharedPreferences("browser", MODE_PRIVATE).getBoolean("js_sequence_all_tabs", false)) "SEQ ON" else "SEQ OFF"
             textSize = 10f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-            setTextColor(Color.WHITE); setPadding(dp(8), dp(5), dp(8), dp(5))
+            setTextColor(if (getSharedPreferences("browser", MODE_PRIVATE).getBoolean("js_sequence_all_tabs", false)) Color.WHITE else ink); setPadding(dp(8), dp(5), dp(8), dp(5))
             background = rounded(if (getSharedPreferences("browser", MODE_PRIVATE).getBoolean("js_sequence_all_tabs", false)) Color.rgb(0, 155, 105) else Color.rgb(221, 228, 255), 18)
             elevation = dp(10).toFloat()
             contentDescription = "Toggle running the selected script sequence in every tab"
@@ -293,6 +293,7 @@ class MainActivity : Activity() {
                 sequenceAllTabsEnabled = !getSharedPreferences("browser", MODE_PRIVATE).getBoolean("js_sequence_all_tabs", false)
                 getSharedPreferences("browser", MODE_PRIVATE).edit().putBoolean("js_sequence_all_tabs", sequenceAllTabsEnabled).apply()
                 text = if (sequenceAllTabsEnabled) "SEQ ON" else "SEQ OFF"
+                setTextColor(if (sequenceAllTabsEnabled) Color.WHITE else ink)
                 background = rounded(if (sequenceAllTabsEnabled) Color.rgb(0, 155, 105) else Color.rgb(221, 228, 255), 18)
                 Toast.makeText(this@MainActivity, if (sequenceAllTabsEnabled) "Sequence mode ON: same script number runs in every tab" else "Sequence mode OFF: current tab only", Toast.LENGTH_SHORT).show()
             }
@@ -604,7 +605,7 @@ class MainActivity : Activity() {
 
     private fun gradient(colors: IntArray, radius: Int) = GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
         cornerRadius = dp(radius).toFloat()
-        setStroke(dp(1), 0x263D4D83)
+        setStroke(dp(1), 0x557A8DCA)
     }
 
     private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
@@ -2222,7 +2223,7 @@ class MainActivity : Activity() {
         val overlay = TextView(this).apply {
             text = "TAP THE LOCATION TO ADD IT AS A POINT\n\nTap anywhere on the screen"
             textSize = 18f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
-            setTextColor(Color.WHITE); setBackgroundColor(0x990D1730.toInt())
+            setTextColor(ink); setBackgroundColor(0xEAF1F4FF.toInt())
             isClickable = true; isFocusable = true
         }
         val root = window.decorView as? ViewGroup
@@ -3567,7 +3568,7 @@ private fun openAccessibilitySettings() {
             textSize = 14f
             setTextColor(Color.WHITE)
             setPadding(dp(16), dp(12), dp(16), dp(12))
-            background = rounded(navy2, 16)
+            background = gradient(intArrayOf(Color.WHITE, Color.rgb(236, 241, 255), Color.rgb(255, 242, 249)), 16)
             maxLines = 3
             elevation = dp(8).toFloat()
             alpha = 0f
