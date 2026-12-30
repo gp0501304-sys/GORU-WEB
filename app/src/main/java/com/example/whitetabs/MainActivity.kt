@@ -344,11 +344,11 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(57).toInt(), dp(34).toInt()).apply { rightMargin = dp(6) })
         countLabel = label("10 / 60 TABS", 10, ink, true)
         tabHeading.addView(countLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(5) })
-        loadingButton = button("LOAD 0/0", false) { refreshTabsSequentially() }.apply {
+        loadingButton = button("0/0 LOADED", false) { refreshTabsSequentially() }.apply {
             textSize = 8f
             contentDescription = "Loaded tabs count. Tap to refresh all tabs one by one."
         }
-        tabHeading.addView(loadingButton, LinearLayout.LayoutParams(dp(62), dp(30)).apply { rightMargin = dp(5) })
+        tabHeading.addView(loadingButton, LinearLayout.LayoutParams(dp(78), dp(30)).apply { rightMargin = dp(5) })
         tabHeading.addView(button("LIVE", true) { showLiveUsers() }.apply {
             textSize = 10f
             contentDescription = "Live users and public chat"
@@ -773,7 +773,7 @@ class MainActivity : Activity() {
         val loaded = loadedTabIds.count { id -> tabs.any { it.id == id } }
         val total = tabs.size
         val loading = tabLoadInProgress || tabLoadQueue.isNotEmpty()
-        loadingButton.text = if (loading) "LOAD $loaded/$total…" else "LOAD $loaded/$total"
+        loadingButton.text = if (loading) "LOADING $loaded/$total" else "$loaded/$total LOADED"
         loadingButton.contentDescription = "$loaded of $total tabs loaded" +
             if (loading) ". Loading tabs one by one. Tap to refresh all tabs." else ". Tap to refresh all tabs."
     }
