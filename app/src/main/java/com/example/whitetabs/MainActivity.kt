@@ -378,71 +378,78 @@ class MainActivity : Activity() {
 
         webHost = FrameLayout(this).apply { setBackgroundColor(Color.rgb(250, 250, 255)) }
         root.addView(webHost, LinearLayout.LayoutParams(-1, 0, 1f))
-        // Five floating shortcuts are grouped into one expandable bottom-right dock.
+        // Colourful, high-contrast floating shortcut dock.
         val dock = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(5), dp(5), dp(5), dp(5))
-            background = gradient(intArrayOf(0xF2FFFFFF.toInt(), 0xF2E8EDFF.toInt(), 0xF2FBEAFF.toInt()), 22)
-            elevation = dp(12).toFloat()
+            setPadding(dp(7), dp(8), dp(7), dp(8))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xF51D245C.toInt(), 0xF52E176B.toInt(), 0xF50D477A.toInt())
+            ).apply {
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1.5f), 0xFFFFC857.toInt())
+            }
+            elevation = dp(16).toFloat()
+            clipChildren = false
+            clipToPadding = false
         }
         val dockActions = mutableListOf<TextView>()
         var dockExpanded = false
-        var dockToggle: TextView? = null
 
-        fun addDockAction(text: String, description: String, color: Int, textSize: Float = 12f, action: () -> Unit) {
+        fun addDockAction(text: String, description: String, colors: IntArray, textSize: Float = 10f, action: () -> Unit) {
             val item = TextView(this).apply {
                 this.text = text
                 this.textSize = textSize
-                typeface = Typeface.DEFAULT_BOLD
+                typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
                 gravity = Gravity.CENTER
                 setTextColor(Color.WHITE)
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(color)
-                    setStroke(dp(2), if (color == accent) Color.WHITE else accent)
+                setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), 0x99000000.toInt())
+                setPadding(dp(3), dp(2), dp(3), dp(2))
+                background = GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
+                    cornerRadius = dp(17).toFloat()
+                    setStroke(dp(1.5f), 0xFFFFE2A3.toInt())
                 }
-                elevation = dp(6).toFloat()
+                elevation = dp(7).toFloat()
                 contentDescription = description
                 visibility = View.GONE
-                setOnClickListener {
-                    // Keep the dock expanded after selecting an action.
-                    action()
-                }
+                isAllCaps = true
+                setOnClickListener { action() }
             }
             dockActions.add(item)
-            dock.addView(item, LinearLayout.LayoutParams(dp(52), dp(52)).apply {
+            dock.addView(item, LinearLayout.LayoutParams(dp(66), dp(54)).apply {
                 bottomMargin = dp(7)
             })
         }
 
-        addDockAction("NEXT", "Switch to next browser tab", navy2, 10f) { moveTab(1) }
-        addDockAction("JS", "Open JavaScript editor", accent, 11f) { showJavaScriptEditor() }
-        addDockAction("CONTACT", "Open contact and social profile links", accent, 8f) { showContactLinks() }
-        addDockAction("VPN", "Open NordVPN", navy2, 13f) { openVpnProvider("com.nordvpn.android", "NordVPN") }
-        addDockAction("▦", "Open floating spreadsheet", accent, 25f) { showSpreadsheet() }
+        addDockAction("↪ NEXT", "Switch to next browser tab", intArrayOf(0xFF00B4D8.toInt(), 0xFF0077B6.toInt()), 10f) { moveTab(1) }
+        addDockAction("JS  </>", "Open JavaScript editor", intArrayOf(0xFF8B5CF6.toInt(), 0xFF5B21B6.toInt()), 10f) { showJavaScriptEditor() }
+        addDockAction("CONTACT", "Open contact and social profile links", intArrayOf(0xFFFF5C8A.toInt(), 0xFFCF2778.toInt()), 9f) { showContactLinks() }
+        addDockAction("VPN", "Open NordVPN", intArrayOf(0xFFFF9F1C.toInt(), 0xFFE85D04.toInt()), 12f) { openVpnProvider("com.nordvpn.android", "NordVPN") }
+        addDockAction("▦ SHEET", "Open floating spreadsheet", intArrayOf(0xFF20C997.toInt(), 0xFF087F5B.toInt()), 10f) { showSpreadsheet() }
 
-        dockToggle = TextView(this).apply {
+        val dockToggle = TextView(this).apply {
             text = "✦"
-            textSize = 24f
-            typeface = Typeface.DEFAULT_BOLD
+            textSize = 26f
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
+            setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), 0x99000000.toInt())
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFFFF4D9D.toInt(), 0xFF7B2FF7.toInt(), 0xFF246BFD.toInt())).apply {
                 shape = GradientDrawable.OVAL
-                setColor(accent)
-                setStroke(dp(2), Color.WHITE)
+                setStroke(dp(2), 0xFFFFE2A3.toInt())
             }
-            elevation = dp(8).toFloat()
+            elevation = dp(10).toFloat()
             contentDescription = "Expand floating shortcuts dock"
             setOnClickListener {
                 dockExpanded = !dockExpanded
                 dockActions.forEach { it.visibility = if (dockExpanded) View.VISIBLE else View.GONE }
-                text = if (dockExpanded) "×" else "☰"
+                text = if (dockExpanded) "×" else "✦"
                 contentDescription = if (dockExpanded) "Collapse floating shortcuts dock" else "Expand floating shortcuts dock"
             }
         }
-        dockToggle?.let { dock.addView(it, LinearLayout.LayoutParams(dp(54), dp(54))) }
+        dock.addView(dockToggle, LinearLayout.LayoutParams(dp(58), dp(58)))
         webHost.addView(dock, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.BOTTOM).apply {
             rightMargin = dp(14)
             bottomMargin = dp(16)
