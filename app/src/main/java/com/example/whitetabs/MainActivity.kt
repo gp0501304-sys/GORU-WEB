@@ -95,6 +95,7 @@ class MainActivity : Activity() {
     private var userTabLimit = 70
     private val tabLoadQueue = java.util.ArrayDeque<Int>()
     private var tabLoadInProgress = false
+    private var hasResumedOnce = false
     private var currentQueuedTabId = -1
     private var sequenceAllTabsEnabled = false
     private lateinit var tabStrip: LinearLayout
@@ -3894,6 +3895,38 @@ private fun openAccessibilitySettings() {
         val w = currentWeb()
         if (w?.canGoBack() == true) w.goBack()
         else super.onBackPressed()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // WebView timers and renderer work may be throttled while Android backgrounds
+        // the activity. Resume every independent tab and recover the sequential queue.
+        WebView.resumeTimers()
+        tabs.forEach { it.web?.onResume() }
+        if (hasResumedOnce) {
+            if (tabLoadInProgress) {
+                val interruptedId = currentQueuedTabId
+                val interruptedTab = tabs.firstOrNull { it.id == interruptedId }
+                interruptedTab?.web?.stopLoading()
+                tabLoadInProgress = false
+                currentQueuedTabId = -1
+                if (interruptedTab != null && !loadedTabIds.contains(interruptedId)) {
+                    if (!tabLoadQueue.contains(interruptedId)) tabLoadQueue.addFirst(interruptedId)
+                }
+            }
+            // Recover any tab left unstarted if Android interrupted loading in background.
+            tabs.forEach { tab ->
+                if (!loadedTabIds.contains(tab.id) &&
+                    !(tabLoadInProgress && currentQueuedTabId == tab.id) &&
+                    !tabLoadQueue.contains(tab.id)) {
+                    tabLoadQueue.addLast(tab.id)
+                }
+            }
+            updateLoadingButton()
+            startNextTabLoad()
+        } else {
+            hasResumedOnce = true
+        }
     }
 
     override fun onStart() {
