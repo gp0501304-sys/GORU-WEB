@@ -609,14 +609,15 @@ class MainActivity : Activity() {
 
     private fun button(text: String, primary: Boolean, action: () -> Unit) = TextView(this).apply {
         this.text = text
-        textSize = if (text.length > 4) 11f else 19f
-        typeface = Typeface.DEFAULT_BOLD
-        letterSpacing = 0.035f
+        textSize = if (text.length > 5) 10.5f else if (text.length > 3) 12f else 19f
+        typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        letterSpacing = 0.025f
         gravity = Gravity.CENTER
-        setTextColor(if (primary) Color.WHITE else ink)
-        background = if (primary) gradient(intArrayOf(Color.rgb(139, 79, 245), Color.rgb(64, 132, 245), Color.rgb(30, 190, 198)), 16) else gradient(intArrayOf(Color.WHITE, Color.rgb(237, 242, 255), Color.rgb(255, 241, 250)), 16)
-        elevation = dp(5).toFloat()
-        setPadding(dp(7), dp(4), dp(7), dp(4))
+        setTextColor(if (primary) Color.WHITE else Color.rgb(43, 43, 82))
+        background = if (primary) gradient(intArrayOf(Color.rgb(126, 72, 235), Color.rgb(54, 121, 242), Color.rgb(0, 174, 190)), 17) else gradient(intArrayOf(Color.WHITE, Color.rgb(232, 239, 255), Color.rgb(255, 238, 249)), 17)
+        elevation = dp(7).toFloat()
+        setPadding(dp(8), dp(5), dp(8), dp(5))
+        minHeight = dp(36).toInt()
         isFocusable = true
         setOnClickListener { action() }
     }
@@ -3605,9 +3606,9 @@ private fun openAccessibilitySettings() {
         val popup = TextView(this).apply {
             text = "$sender: $message"
             textSize = 14f
-            setTextColor(Color.WHITE)
+            setTextColor(ink)
             setPadding(dp(16), dp(12), dp(16), dp(12))
-            background = gradient(intArrayOf(Color.WHITE, Color.rgb(236, 241, 255), Color.rgb(255, 242, 249)), 16)
+            background = gradient(intArrayOf(Color.rgb(238, 242, 255), Color.rgb(255, 240, 249), Color.rgb(235, 250, 255)), 16)
             maxLines = 3
             elevation = dp(8).toFloat()
             alpha = 0f
