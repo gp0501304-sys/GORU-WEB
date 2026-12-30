@@ -404,7 +404,7 @@ class MainActivity : Activity() {
             clipToPadding = false
         }
         val dockActions = mutableListOf<TextView>()
-        var dockExpanded = false
+        var dockExpanded = true
 
         fun addDockAction(text: String, description: String, colors: IntArray, textSize: Float = 10f, action: () -> Unit) {
             val item = TextView(this).apply {
@@ -421,12 +421,12 @@ class MainActivity : Activity() {
                 }
                 elevation = dp(5).toFloat()
                 contentDescription = description
-                visibility = View.GONE
+                visibility = View.VISIBLE
                 isAllCaps = true
                 setOnClickListener { action() }
             }
             dockActions.add(item)
-            dock.addView(item, LinearLayout.LayoutParams(dp(44), dp(44)).apply {
+            dock.addView(item, LinearLayout.LayoutParams(dp(54), dp(54)).apply {
                 bottomMargin = dp(5)
             })
         }
@@ -458,7 +458,7 @@ class MainActivity : Activity() {
                 contentDescription = if (dockExpanded) "Collapse floating shortcuts dock" else "Expand floating shortcuts dock"
             }
         }
-        dock.addView(dockToggle, LinearLayout.LayoutParams(dp(44), dp(44)))
+        dock.addView(dockToggle, LinearLayout.LayoutParams(dp(54), dp(54)))
         webHost.addView(dock, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.BOTTOM).apply {
             rightMargin = dp(14)
             bottomMargin = dp(16)
