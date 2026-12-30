@@ -252,7 +252,7 @@ class MainActivity : Activity() {
         addressRow.addView(goButton,
             LinearLayout.LayoutParams(dp(34).toInt(), dp(40).toInt()).apply { leftMargin = dp(3).toInt() })
         addressRow.addView(button("COOKIE", false) { showPageCookies() }.apply {
-            textSize = 8f
+            textSize = 9f
             contentDescription = "View and copy cookies for the current webpage"
         }, LinearLayout.LayoutParams(dp(46).toInt(), dp(40).toInt()).apply {
             leftMargin = dp(3).toInt()
@@ -260,7 +260,7 @@ class MainActivity : Activity() {
 
         fun tool(text: String, width: Int, primary: Boolean = false, action: () -> Unit) {
             val b = button(text, primary, action).apply {
-                textSize = if (text.length > 3) 9f else 12f
+                textSize = if (text.length > 3) 10f else 12f
                 contentDescription = when (text) {
                     "‹" -> "Back"
                     "›" -> "Forward"
@@ -301,7 +301,16 @@ class MainActivity : Activity() {
         addressRow.addView(sequenceToggle, LinearLayout.LayoutParams(dp(58).toInt(), dp(40).toInt()).apply {
             leftMargin = dp(3).toInt()
         })
-        root.addView(addressRow)
+        // Keep the complete browser option strip on one row and let users swipe horizontally.
+        val addressScroller = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = true
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            fadingEdgeLength = dp(18)
+            isHorizontalFadingEdgeEnabled = true
+        }
+        addressScroller.addView(addressRow, HorizontalScrollView.LayoutParams(-2, -2))
+        root.addView(addressScroller, LinearLayout.LayoutParams(-1, dp(60)))
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = 0
@@ -342,7 +351,16 @@ class MainActivity : Activity() {
             textSize = 19f
             contentDescription = "Add new tab"
         }, LinearLayout.LayoutParams(dp(34).toInt(), dp(34).toInt()))
-        root.addView(tabHeading)
+        // The upper action/options line also scrolls instead of clipping controls on narrow phones.
+        val headingScroller = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = true
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
+            fadingEdgeLength = dp(18)
+            isHorizontalFadingEdgeEnabled = true
+        }
+        headingScroller.addView(tabHeading, HorizontalScrollView.LayoutParams(-2, -2))
+        root.addView(headingScroller, LinearLayout.LayoutParams(-1, dp(44)))
         tabScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
         tabStrip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
