@@ -395,7 +395,7 @@ class MainActivity : Activity() {
                 intArrayOf(0xF51D245C.toInt(), 0xF52E176B.toInt(), 0xF50D477A.toInt())
             ).apply {
                 cornerRadius = dp(24).toFloat()
-                setStroke(dp(1.5f).toInt(), 0xFFFFC857.toInt())
+                setStroke(2, 0xFFFFC857.toInt())
             }
             elevation = dp(16).toFloat()
             clipChildren = false
