@@ -306,10 +306,10 @@ class MainActivity : Activity() {
             isHorizontalScrollBarEnabled = true
             isFillViewport = false
             overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-            fadingEdgeLength = dp(18)
+            setFadingEdgeLength(dp(18))
             isHorizontalFadingEdgeEnabled = true
         }
-        addressScroller.addView(addressRow, HorizontalScrollView.LayoutParams(-2, -2))
+        addressScroller.addView(addressRow, ViewGroup.LayoutParams(-2, -2))
         root.addView(addressScroller, LinearLayout.LayoutParams(-1, dp(60)))
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
