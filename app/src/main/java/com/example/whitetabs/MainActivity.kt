@@ -882,6 +882,20 @@ class MainActivity : Activity() {
         activeId = id
         tabs.forEach { it.web?.visibility = if (it.id == id) View.VISIBLE else View.INVISIBLE }
         address.setText(tabs.first { it.id == id }.web?.url ?: tabs.first { it.id == id }.url)
+        // Reassert the floating dock's overlay order after changing the visible WebView.
+        // WebView surfaces can otherwise cover the dock after switching tabs.
+        if (::webHost.isInitialized) {
+            for (index in 0 until webHost.childCount) {
+                val child = webHost.getChildAt(index)
+                if (child is LinearLayout && child.contentDescription == "GORU_FLOATING_DOCK") {
+                    child.bringToFront()
+                    child.visibility = View.VISIBLE
+                    child.invalidate()
+                    webHost.invalidate()
+                    break
+                }
+            }
+        }
         renderTabs()
         saveTabs()
     }
