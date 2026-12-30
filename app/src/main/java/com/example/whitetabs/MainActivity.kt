@@ -100,12 +100,12 @@ class MainActivity : Activity() {
     private lateinit var address: EditText
     private lateinit var countLabel: TextView
     private lateinit var progress: ProgressBar
-    private val navy = Color.rgb(12, 16, 34)
-    private val navy2 = Color.rgb(34, 38, 75)
-    private val accent = Color.rgb(124, 92, 255)
-    private val ink = Color.rgb(29, 34, 58)
-    private val muted = Color.rgb(119, 126, 157)
-    private val pale = Color.rgb(241, 242, 250)
+    private val navy = Color.rgb(13, 17, 38)
+    private val navy2 = Color.rgb(31, 39, 76)
+    private val accent = Color.rgb(101, 68, 232)
+    private val ink = Color.rgb(23, 28, 52)
+    private val muted = Color.rgb(72, 82, 112)
+    private val pale = Color.rgb(232, 236, 249)
     private val dp: Float get() = resources.displayMetrics.density
 
     private val presenceHandler = Handler(Looper.getMainLooper())
@@ -214,7 +214,7 @@ class MainActivity : Activity() {
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(239, 241, 250))
+            background = gradient(intArrayOf(Color.rgb(241, 244, 255), Color.rgb(226, 232, 250)), 0)
         }
 
         val addressRow = LinearLayout(this).apply {
@@ -228,7 +228,7 @@ class MainActivity : Activity() {
             isSingleLine = true
             hint = "Search or enter website"
             setTextColor(ink)
-            setHintTextColor(muted)
+            setHintTextColor(Color.rgb(83, 93, 123))
             imeOptions = EditorInfo.IME_ACTION_GO
             setPadding(dp(13).toInt(), 0, dp(10).toInt(), 0)
             background = gradient(intArrayOf(Color.rgb(247, 246, 255), Color.rgb(231, 235, 255)), 16)
@@ -573,26 +573,34 @@ class MainActivity : Activity() {
     private fun label(text: String, size: Int, color: Int, bold: Boolean = false) = TextView(this).apply {
         this.text = text
         textSize = size.toFloat()
-        setTextColor(color)
+        // Use a stronger neutral for secondary copy; never render low-contrast grey on light cards.
+        setTextColor(if (color == muted) Color.rgb(72, 82, 112) else color)
         if (bold) typeface = Typeface.DEFAULT_BOLD
+        letterSpacing = 0.012f
         gravity = Gravity.CENTER_VERTICAL
+        includeFontPadding = true
     }
 
     private fun button(text: String, primary: Boolean, action: () -> Unit) = TextView(this).apply {
         this.text = text
         textSize = if (text.length > 4) 11f else 19f
         typeface = Typeface.DEFAULT_BOLD
+        letterSpacing = 0.035f
         gravity = Gravity.CENTER
-        setTextColor(if (primary) Color.WHITE else Color.rgb(62, 67, 102))
-        background = if (primary) gradient(intArrayOf(Color.rgb(124, 92, 255), Color.rgb(48, 160, 235)), 14) else gradient(intArrayOf(Color.rgb(248, 248, 255), Color.rgb(226, 231, 250)), 14)
+        setTextColor(if (primary) Color.WHITE else Color.rgb(31, 40, 70))
+        background = if (primary) gradient(intArrayOf(Color.rgb(108, 73, 245), Color.rgb(42, 119, 231), Color.rgb(0, 159, 190)), 14) else gradient(intArrayOf(Color.WHITE, Color.rgb(224, 232, 250)), 14)
         setOnClickListener { action() }
     }
 
-    private fun gradient(colors: IntArray, radius: Int) = GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply { cornerRadius = dp(radius).toFloat() }
+    private fun gradient(colors: IntArray, radius: Int) = GradientDrawable(GradientDrawable.Orientation.TL_BR, colors).apply {
+        cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), 0x263D4D83)
+    }
 
     private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
         setColor(color)
         cornerRadius = dp(radius).toFloat()
+        setStroke(dp(1), 0x263D4D83)
     }
 
     private fun addTab(url: String) {
@@ -734,17 +742,17 @@ class MainActivity : Activity() {
                 setOnClickListener { activate(tab.id) }
             }
             val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            top.addView(label("TAB " + (index + 1), 11, if (tab.id == activeId) accent else ink, true), LinearLayout.LayoutParams(0, -2, 1f))
+            top.addView(label("TAB " + (index + 1), 11, if (tab.id == activeId) Color.WHITE else ink, true), LinearLayout.LayoutParams(0, -2, 1f))
             val close = TextView(this).apply {
                 text = "×"
                 textSize = 19f
-                setTextColor(muted)
+                setTextColor(if (tab.id == activeId) Color.WHITE else muted)
                 gravity = Gravity.CENTER
                 setOnClickListener { closeTab(tab.id) }
             }
             top.addView(close, LinearLayout.LayoutParams(dp(22), dp(22)))
             card.addView(top)
-            card.addView(label(tab.title.take(15), 10, muted))
+            card.addView(label(tab.title.take(15), 10, if (tab.id == activeId) Color.WHITE else muted))
             val clear = TextView(this).apply {
                 text = "⌫ CLEAR DATA"
                 textSize = 9f
@@ -991,6 +999,7 @@ class MainActivity : Activity() {
                 setSingleLine(true)
                 textSize = 14f
                 setTextColor(ink)
+                setHintTextColor(Color.rgb(83, 93, 123))
                 setText(row.name.text.toString())
                 background = rounded(pale, 8)
                 setPadding(dp(9), 0, dp(9), 0)
