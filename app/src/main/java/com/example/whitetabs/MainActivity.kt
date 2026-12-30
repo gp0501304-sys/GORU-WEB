@@ -242,8 +242,15 @@ class MainActivity : Activity() {
             (resources.displayMetrics.widthPixels / 5 - dp(8)).coerceAtLeast(dp(58)),
             dp(42).toInt()
         ))
-        addressRow.addView(button("GO", true) { navigate() },
-            LinearLayout.LayoutParams(dp(30).toInt(), dp(40).toInt()).apply { leftMargin = dp(3).toInt() })
+        val goButton = button("GO", true) { navigate() }.apply {
+            contentDescription = "Go to entered website. Long press for address options."
+            setOnLongClickListener {
+                showGoAddressOptions()
+                true
+            }
+        }
+        addressRow.addView(goButton,
+            LinearLayout.LayoutParams(dp(34).toInt(), dp(40).toInt()).apply { leftMargin = dp(3).toInt() })
         addressRow.addView(button("COOKIE", false) { showPageCookies() }.apply {
             textSize = 8f
             contentDescription = "View and copy cookies for the current webpage"
@@ -588,7 +595,9 @@ class MainActivity : Activity() {
         letterSpacing = 0.035f
         gravity = Gravity.CENTER
         setTextColor(if (primary) Color.WHITE else Color.rgb(31, 40, 70))
-        background = if (primary) gradient(intArrayOf(Color.rgb(108, 73, 245), Color.rgb(42, 119, 231), Color.rgb(0, 159, 190)), 14) else gradient(intArrayOf(Color.WHITE, Color.rgb(224, 232, 250)), 14)
+        background = if (primary) gradient(intArrayOf(Color.rgb(142, 75, 255), Color.rgb(47, 119, 244), Color.rgb(0, 190, 205)), 14) else gradient(intArrayOf(Color.rgb(255, 255, 255), Color.rgb(218, 229, 250)), 14)
+        elevation = dp(3).toFloat()
+        isFocusable = true
         setOnClickListener { action() }
     }
 
@@ -610,10 +619,12 @@ class MainActivity : Activity() {
         }
         val id = nextId++
         val previousTab = tabs.firstOrNull { it.id == activeId }
+        val defaultUrl = getSharedPreferences("browser", MODE_PRIVATE)
+            .getString("global_default_address", null)?.takeIf { it.isNotBlank() } ?: url
         val tab = BrowserTab(
             id,
             "whitetabs_profile_" + id,
-            url = url,
+            url = defaultUrl,
             jsEnabled = previousTab?.jsEnabled ?: true,
             jsAutoRun = previousTab?.jsAutoRun ?: true
         )
@@ -2334,14 +2345,61 @@ private fun openAccessibilitySettings() {
         Toast.makeText(this, "Automation stopped", Toast.LENGTH_SHORT).show()
     }
 
+    private fun showGoAddressOptions() {
+        val currentInput = address.text.toString().trim()
+        val options = arrayOf("🌐  Set this address for ALL tabs", "📌  Set this address for THIS tab", "⚙️  Manage default address")
+        AlertDialog.Builder(this).setTitle("GO  ·  ADDRESS OPTIONS")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> if (currentInput.isBlank()) Toast.makeText(this, "Enter an address first.", Toast.LENGTH_SHORT).show() else {
+                        val target = normalizeAddress(currentInput)
+                        getSharedPreferences("browser", MODE_PRIVATE).edit().putString("global_default_address", target).apply()
+                        tabs.forEach { tab -> tab.url = target; tab.web?.loadUrl(target) }
+                        saveTabs()
+                        Toast.makeText(this, "Default address applied to all tabs.", Toast.LENGTH_SHORT).show()
+                    }
+                    1 -> if (currentInput.isBlank()) Toast.makeText(this, "Enter an address first.", Toast.LENGTH_SHORT).show() else {
+                        val target = normalizeAddress(currentInput)
+                        tabs.firstOrNull { it.id == activeId }?.let { tab -> tab.url = target; tab.web?.loadUrl(target); saveTabs() }
+                        Toast.makeText(this, "Address set for this tab.", Toast.LENGTH_SHORT).show()
+                    }
+                    2 -> showDefaultAddressManager()
+                }
+            }.setNegativeButton("CANCEL", null).show()
+    }
+
+    private fun showDefaultAddressManager() {
+        val prefs = getSharedPreferences("browser", MODE_PRIVATE)
+        val input = EditText(this).apply {
+            setSingleLine(true); hint = "https://example.com"
+            setText(prefs.getString("global_default_address", "") ?: "")
+            setSelection(text.length); setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = gradient(intArrayOf(Color.rgb(247, 246, 255), Color.rgb(231, 235, 255)), 14)
+            setTextColor(ink); setHintTextColor(muted)
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(4))
+            addView(input, LinearLayout.LayoutParams(-1, dp(48)))
+            addView(label("Used automatically for newly created tabs. Choose ALL tabs from the GO popup to apply it to every open tab.", 12, ink).apply { setPadding(dp(2), dp(10), dp(2), 0) })
+        }
+        AlertDialog.Builder(this).setTitle("DEFAULT ADDRESS").setView(panel)
+            .setNegativeButton("CANCEL", null)
+            .setNeutralButton("CLEAR") { _, _ -> prefs.edit().remove("global_default_address").apply(); Toast.makeText(this, "Default address cleared.", Toast.LENGTH_SHORT).show() }
+            .setPositiveButton("SAVE") { _, _ ->
+                val value = input.text.toString().trim()
+                if (value.isNotBlank()) { prefs.edit().putString("global_default_address", normalizeAddress(value)).apply(); Toast.makeText(this, "Default address saved for new tabs.", Toast.LENGTH_SHORT).show() }
+            }.show()
+    }
+
+    private fun normalizeAddress(raw: String): String = when {
+        raw.startsWith("https://", true) || raw.startsWith("http://", true) -> raw
+        raw.contains(" ") || !raw.contains(".") -> "https://www.google.com/search?q=" + URLEncoder.encode(raw, "UTF-8")
+        else -> "https://" + raw
+    }
     private fun navigate() {
         val raw = address.text.toString().trim()
         if (raw.isEmpty()) return
-        val target = when {
-            raw.startsWith("https://") || raw.startsWith("http://") -> raw
-            raw.contains(" ") || !raw.contains(".") -> "https://www.google.com/search?q=" + URLEncoder.encode(raw, "UTF-8")
-            else -> "https://" + raw
-        }
+        val target = normalizeAddress(raw)
         currentWeb()?.loadUrl(target)
         address.clearFocus()
         (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(address.windowToken, 0)
