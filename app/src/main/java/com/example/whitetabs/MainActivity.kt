@@ -732,10 +732,11 @@ class MainActivity : Activity() {
         // Assign profile before touching WebView settings: this isolates cookies and origin storage.
         WebViewCompat.setProfile(w, tab.profile)
         w.settings.javaScriptEnabled = true
-        // Let Android deprioritize hidden tabs so a large tab collection is less likely to
-        // exhaust the shared WebView renderer while the active page is loading.
+        // Keep hidden-tab renderers at their requested priority. Waiving priority while
+        // invisible can let Android freeze/reclaim a page that is still expected to run.
+        // Android may still reclaim renderers under severe memory pressure.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, true)
+            w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, false)
         }
         w.settings.domStorageEnabled = true
         w.settings.databaseEnabled = true
@@ -769,8 +770,10 @@ class MainActivity : Activity() {
                 // when many independent tabs are open. Consume the callback and rebuild only
                 // the affected tab instead of allowing the whole app process to exit.
                 val crashedView = view ?: return true
-                val shouldReload = tab.id == activeId ||
-                    (tabLoadInProgress && currentQueuedTabId == tab.id)
+                // A renderer crash affects background tabs too. Preserve the last known
+                // URL and rebuild that tab immediately so it is usable when selected again.
+                val recoveredUrl = crashedView.url?.takeIf { it.isNotBlank() } ?: tab.url
+                tab.url = recoveredUrl
                 (crashedView.parent as? ViewGroup)?.removeView(crashedView)
                 crashedView.destroy()
                 if (tab.web === crashedView) tab.web = null
@@ -778,13 +781,11 @@ class MainActivity : Activity() {
                 updateLoadingButton()
                 if (!isFinishing && tabs.any { it.id == tab.id }) {
                     createWeb(tab)
-                    if (shouldReload) {
-                        tab.web?.post { tab.web?.loadUrl(tab.url) }
-                    }
+                    tab.web?.post { tab.web?.loadUrl(recoveredUrl) }
                 }
                 if (tab.id == activeId) {
-                    progress.visibility = if (shouldReload) View.VISIBLE else View.GONE
-                    Toast.makeText(this@MainActivity, "A tab renderer restarted. Reloading this tab.", Toast.LENGTH_LONG).show()
+                    progress.visibility = View.VISIBLE
+                    Toast.makeText(this@MainActivity, "A tab renderer restarted. Restoring this tab.", Toast.LENGTH_LONG).show()
                 }
                 return true
             }
