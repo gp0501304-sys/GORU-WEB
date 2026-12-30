@@ -105,6 +105,7 @@ class MainActivity : Activity() {
     private lateinit var countLabel: TextView
     private lateinit var loadingButton: TextView
     private val loadedTabIds = mutableSetOf<Int>()
+    private val restoredTabIds = mutableSetOf<Int>()
     private lateinit var progress: ProgressBar
     private val navy = Color.rgb(246, 247, 255)
     private val navy2 = Color.rgb(231, 235, 255)
@@ -170,6 +171,7 @@ class MainActivity : Activity() {
                 )
                 tabs.add(tab)
                 createWeb(tab)
+                restoreWebState(tab, savedInstanceState)
             }
         } else {
             for (id in 1..defaultTabs) {
@@ -181,6 +183,7 @@ class MainActivity : Activity() {
                 )
                 tabs.add(tab)
                 createWeb(tab)
+                restoreWebState(tab, savedInstanceState)
             }
         }
         // One-time migration: enable custom JavaScript and autorun by default.
@@ -200,7 +203,9 @@ class MainActivity : Activity() {
         showActive()
         renderTabs()
         saveTabs()
-        tabs.forEach { tabLoadQueue.addLast(it.id) }
+        // Only load tabs whose WebView state could not be restored. Restored tabs
+        // keep their page, scroll position and back/forward history without a forced reload.
+        tabs.filter { !restoredTabIds.contains(it.id) }.forEach { tabLoadQueue.addLast(it.id) }
         startNextTabLoad()
         getSharedPreferences("browser", MODE_PRIVATE)
             .registerOnSharedPreferenceChangeListener(cloudBackupListener)
@@ -692,6 +697,20 @@ class MainActivity : Activity() {
         tabLoadQueue.addLast(id)
         startNextTabLoad()
         saveTabs()
+    }
+
+    private fun restoreWebState(tab: BrowserTab, savedInstanceState: Bundle?) {
+        val state = savedInstanceState?.getBundle("goru_web_state_" + tab.id) ?: return
+        val restored = try {
+            tab.web?.restoreState(state) != null
+        } catch (_: Exception) {
+            false
+        }
+        if (restored) {
+            restoredTabIds.add(tab.id)
+            tab.url = tab.web?.url ?: tab.url
+            loadedTabIds.add(tab.id)
+        }
     }
 
     private fun createWeb(tab: BrowserTab) {
@@ -3851,8 +3870,25 @@ private fun openAccessibilitySettings() {
     }
 
     override fun onPause() {
+        // Persist the current URL and tab metadata when the app moves to background.
         saveTabs()
         super.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        // Android can kill the background process. Preserve each WebView's navigation
+        // state in the Activity snapshot so the browser can restore pages without reloading.
+        tabs.forEach { tab ->
+            val state = Bundle()
+            try {
+                if (tab.web?.saveState(state) != null) {
+                    outState.putBundle("goru_web_state_" + tab.id, state)
+                }
+            } catch (_: Exception) {
+                // Fall back to the saved URL for tabs whose WebView state cannot be serialized.
+            }
+        }
+        super.onSaveInstanceState(outState)
     }
 
     override fun onDestroy() {
