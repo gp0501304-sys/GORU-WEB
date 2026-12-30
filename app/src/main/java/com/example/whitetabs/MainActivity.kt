@@ -103,6 +103,8 @@ class MainActivity : Activity() {
     private lateinit var webHost: FrameLayout
     private lateinit var address: EditText
     private lateinit var countLabel: TextView
+    private lateinit var loadingButton: TextView
+    private val loadedTabIds = mutableSetOf<Int>()
     private lateinit var progress: ProgressBar
     private val navy = Color.rgb(246, 247, 255)
     private val navy2 = Color.rgb(231, 235, 255)
@@ -341,7 +343,12 @@ class MainActivity : Activity() {
             contentDescription = "Go to next tab"
         }, LinearLayout.LayoutParams(dp(57).toInt(), dp(34).toInt()).apply { rightMargin = dp(6) })
         countLabel = label("10 / 60 TABS", 10, ink, true)
-        tabHeading.addView(countLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(6) })
+        tabHeading.addView(countLabel, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = dp(5) })
+        loadingButton = button("LOAD 0/0", false) { refreshTabsSequentially() }.apply {
+            textSize = 8f
+            contentDescription = "Loaded tabs count. Tap to refresh all tabs one by one."
+        }
+        tabHeading.addView(loadingButton, LinearLayout.LayoutParams(dp(62), dp(30)).apply { rightMargin = dp(5) })
         tabHeading.addView(button("LIVE", true) { showLiveUsers() }.apply {
             textSize = 10f
             contentDescription = "Live users and public chat"
@@ -702,6 +709,8 @@ class MainActivity : Activity() {
         w.setBackgroundColor(Color.rgb(250, 250, 255))
         w.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                loadedTabIds.remove(tab.id)
+                updateLoadingButton()
                 if (tab.id == activeId) {
                     progress.visibility = View.VISIBLE
                     if (url != null) address.setText(url)
@@ -724,6 +733,8 @@ class MainActivity : Activity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 if (runningTasks.containsKey(tab.id)) scheduleTaskStep(tab.id, 900)
                 if (url != null) tab.url = url
+                loadedTabIds.add(tab.id)
+                updateLoadingButton()
                 tab.title = view?.title?.takeIf { it.isNotBlank() } ?: hostName(url)
                 if (tab.id == activeId) {
                     progress.visibility = View.GONE
@@ -757,6 +768,16 @@ class MainActivity : Activity() {
         w.visibility = if (tab.id == activeId) View.VISIBLE else View.INVISIBLE
     }
 
+    private fun updateLoadingButton() {
+        if (!::loadingButton.isInitialized) return
+        val loaded = loadedTabIds.count { id -> tabs.any { it.id == id } }
+        val total = tabs.size
+        val loading = tabLoadInProgress || tabLoadQueue.isNotEmpty()
+        loadingButton.text = if (loading) "LOAD $loaded/$total…" else "LOAD $loaded/$total"
+        loadingButton.contentDescription = "$loaded of $total tabs loaded" +
+            if (loading) ". Loading tabs one by one. Tap to refresh all tabs." else ". Tap to refresh all tabs."
+    }
+
     private fun startNextTabLoad() {
         if (tabLoadInProgress) return
         while (tabLoadQueue.isNotEmpty()) {
@@ -765,6 +786,7 @@ class MainActivity : Activity() {
             val web = tab.web ?: continue
             tabLoadInProgress = true
             currentQueuedTabId = id
+            updateLoadingButton()
             web.loadUrl(tab.url)
             if (id == activeId) progress.visibility = View.VISIBLE
             return
@@ -775,10 +797,13 @@ class MainActivity : Activity() {
         if (!tabLoadInProgress || currentQueuedTabId != id) return
         tabLoadInProgress = false
         currentQueuedTabId = -1
+        updateLoadingButton()
         startNextTabLoad()
     }
 
     private fun refreshTabsSequentially() {
+        loadedTabIds.clear()
+        updateLoadingButton()
         tabLoadQueue.clear()
         tabs.forEach { tabLoadQueue.addLast(it.id) }
         if (tabLoadInProgress) {
@@ -787,6 +812,7 @@ class MainActivity : Activity() {
             currentQueuedTabId = -1
         }
         startNextTabLoad()
+        updateLoadingButton()
         Toast.makeText(this, "Refreshing tabs one by one", Toast.LENGTH_SHORT).show()
     }
 
@@ -816,6 +842,7 @@ class MainActivity : Activity() {
         if (!::tabStrip.isInitialized) return
         tabStrip.removeAllViews()
         countLabel.text = tabs.size.toString() + " / " + userTabLimit + " TABS"
+        updateLoadingButton()
         val activeTab = tabs.firstOrNull { it.id == activeId }
         tabNameLabel.text = activeTab?.let { "Tab " + (tabs.indexOf(it) + 1) } ?: "Tab 1"
         tabs.forEachIndexed { index, tab ->
