@@ -91,7 +91,10 @@ class MainActivity : Activity() {
     private var pendingAutoClickImport: ((List<TaskAction>) -> Unit)? = null
     private var nextId = 11
     private val defaultTabs = 10
-    private val maxTabs = 60
+    private val maxTabs = 100
+    private var userTabLimit = 100
+    private val tabLoadQueue = java.util.ArrayDeque<Int>()
+    private var tabLoadInProgress = false
     private var sequenceAllTabsEnabled = false
     private lateinit var tabStrip: LinearLayout
     private lateinit var tabScroll: HorizontalScrollView
@@ -194,6 +197,8 @@ class MainActivity : Activity() {
         showActive()
         renderTabs()
         saveTabs()
+        tabs.forEach { tabLoadQueue.addLast(it.id) }
+        startNextTabLoad()
         getSharedPreferences("browser", MODE_PRIVATE)
             .registerOnSharedPreferenceChangeListener(cloudBackupListener)
         initializeLiveCommunity()
@@ -648,8 +653,8 @@ class MainActivity : Activity() {
     }
 
     private fun addTab(url: String) {
-        if (tabs.size >= maxTabs) {
-            Toast.makeText(this, "Maximum of " + maxTabs + " tabs reached", Toast.LENGTH_SHORT).show()
+        if (tabs.size >= userTabLimit) {
+            Toast.makeText(this, "Your administrator set your tab limit to " + userTabLimit, Toast.LENGTH_LONG).show()
             return
         }
         val id = nextId++
