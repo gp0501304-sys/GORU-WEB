@@ -21,8 +21,8 @@ android {
         applicationId = "com.example.whitetabs"
         minSdk = 24
         targetSdk = 34
-        versionCode = 23
-        versionName = "4.7"
+        versionCode = 24
+        versionName = "4.8"
     }
 
     buildTypes {
@@ -51,4 +51,4 @@ dependencies {
     implementation("com.google.firebase:firebase-database")
 }
 
-// GORU WEB 4.7: colourful floating dock with highlighted, high-contrast shortcut buttons.
+// GORU WEB 4.8: confirmation prompt before closing browser tabs.
