@@ -3901,7 +3901,6 @@ private fun openAccessibilitySettings() {
         super.onResume()
         // WebView timers and renderer work may be throttled while Android backgrounds
         // the activity. Resume every independent tab and recover the sequential queue.
-        WebView.resumeTimers()
         tabs.forEach { it.web?.onResume() }
         if (hasResumedOnce) {
             if (tabLoadInProgress) {
