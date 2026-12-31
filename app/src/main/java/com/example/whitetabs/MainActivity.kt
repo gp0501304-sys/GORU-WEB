@@ -4065,18 +4065,12 @@ private fun openAccessibilitySettings() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        // Keep both Activity and on-disk snapshots for process-death recovery.
-        persistWebStates()
-        tabs.forEach { tab ->
-            val state = Bundle()
-            try {
-                if (tab.web?.saveState(state) != null) {
-                    outState.putBundle("goru_web_state_" + tab.id, state)
-                }
-            } catch (_: Exception) {
-                // Fall back to the saved URL for tabs whose WebView state cannot be serialized.
-            }
-        }
+        // WebView snapshots are written once in onPause(). Keep Activity state small:
+        // duplicating every tab's WebView Bundle here can cause large allocations and
+        // memory pressure when many independent WebViews are open.
+        outState.putInt("goru_web_active_id", activeId)
+        outState.putInt("goru_web_tab_count", tabs.size)
+        saveTabs()
         super.onSaveInstanceState(outState)
     }
 
