@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.os.Parcel
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
@@ -714,7 +715,11 @@ class MainActivity : Activity() {
     }
 
     private fun restoreWebState(tab: BrowserTab, savedInstanceState: Bundle?) {
-        val state = savedInstanceState?.getBundle("goru_web_state_" + tab.id) ?: return
+        // Prefer Android's Activity snapshot, then fall back to a durable per-tab
+        // snapshot written before the app entered the background.
+        val state = savedInstanceState?.getBundle("goru_web_state_" + tab.id)
+            ?: readPersistedWebState(tab.id)
+            ?: return
         val restored = try {
             tab.web?.restoreState(state) != null
         } catch (_: Exception) {
@@ -724,6 +729,50 @@ class MainActivity : Activity() {
             restoredTabIds.add(tab.id)
             tab.url = tab.web?.url ?: tab.url
             loadedTabIds.add(tab.id)
+        }
+    }
+
+    private fun readPersistedWebState(tabId: Int): Bundle? {
+        val file = "goru_web_tab_state_" + tabId + ".bin"
+        return try {
+            if (!getFileStreamPath(file).exists()) return null
+            val bytes = openFileInput(file).use { it.readBytes() }
+            val parcel = Parcel.obtain()
+            try {
+                parcel.unmarshall(bytes, 0, bytes.size)
+                parcel.setDataPosition(0)
+                parcel.readBundle(javaClass.classLoader)
+            } finally {
+                parcel.recycle()
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun persistWebStates() {
+        // Save each tab independently. This survives Android reclaiming the app process
+        // while it is backgrounded, preserving page history and scroll position.
+        tabs.forEach { tab ->
+            val web = tab.web ?: return@forEach
+            val state = Bundle()
+            try {
+                if (web.saveState(state) != null) {
+                    val parcel = Parcel.obtain()
+                    try {
+                        parcel.writeBundle(state)
+                        val bytes = parcel.marshall()
+                        openFileOutput("goru_web_tab_state_" + tab.id + ".bin", MODE_PRIVATE).use {
+                            it.write(bytes)
+                        }
+                    } finally {
+                        parcel.recycle()
+                    }
+                }
+                tab.url = web.url ?: tab.url
+            } catch (_: Exception) {
+                // The URL remains saved by saveTabs() as a safe fallback.
+            }
         }
     }
 
@@ -4009,14 +4058,15 @@ private fun openAccessibilitySettings() {
     }
 
     override fun onPause() {
-        // Persist the current URL and tab metadata when the app moves to background.
+        // Persist full WebView navigation state before Android can reclaim the process.
+        persistWebStates()
         saveTabs()
         super.onPause()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        // Android can kill the background process. Preserve each WebView's navigation
-        // state in the Activity snapshot so the browser can restore pages without reloading.
+        // Keep both Activity and on-disk snapshots for process-death recovery.
+        persistWebStates()
         tabs.forEach { tab ->
             val state = Bundle()
             try {
