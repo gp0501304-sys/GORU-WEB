@@ -785,7 +785,7 @@ class MainActivity : Activity() {
         // invisible can let Android freeze/reclaim a page that is still expected to run.
         // Android may still reclaim renderers under severe memory pressure.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, false)
+            w.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
         }
         w.settings.domStorageEnabled = true
         w.settings.databaseEnabled = true
